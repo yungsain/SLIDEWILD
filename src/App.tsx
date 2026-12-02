@@ -1,0 +1,746 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { GameHud } from './components/GameHud';
+import { GarageModal } from './components/GarageModal';
+import { SnowdownLobbyModal } from './components/SnowdownLobbyModal';
+import { UnityKitModal } from './components/UnityKitModal';
+import { getMountainBoss } from './game/ai';
+import { RIDES, canUnlockRide } from './game/physics';
+import {
+  INFINITE_CURRENCY_AMOUNT,
+  PlayerSaveData,
+  RIDER_OUTFITS,
+  TEST_FREE_ALL_MODE,
+  applyFreeAccessToSave,
+  evaluateRunChallenges,
+  getDefaultSnowdownStats,
+  loadPlayerSave,
+  persistPlayerSave,
+} from './game/progression';
+import { SlidewildScene, TouchControlState } from './game/SlidewildScene';
+import {
+  BossId,
+  BuildPresetId,
+  ComponentSlot,
+  EvolutionLevel,
+  GameSettings,
+  GameState,
+  HudSnapshot,
+  RaceMode,
+  RideId,
+  RiderOutfitId,
+  RunSummary,
+  SnowdownHudSnapshot,
+  SnowdownLobbySettings,
+  SnowdownMatchResult,
+  VehicleStatKey,
+} from './game/types';
+import {
+  ALL_RIDE_IDS,
+  applyBuildPreset,
+  evolveVehiclePurchase,
+  maxUpgradeVehicle,
+  resetComponentsToBalanced,
+  sanitizeVehicleUpgradeState,
+  setComponentEquipped,
+  upgradeComponentPurchase,
+  upgradeStatPurchase,
+} from './game/upgrades';
+
+const INITIAL_HUD: HudSnapshot = {
+  speedKmh: 0,
+  surface: 'packed',
+  surfaceLabel: 'Packed Snow',
+  elapsedTime: 0,
+  progress: 0,
+  place: 1,
+  totalRacers: 5,
+  activeZone: 'Frostbite Summit',
+  score: 0,
+  comboCount: 1,
+  coins: 0,
+  crashes: 0,
+  grounded: true,
+  airTime: 0,
+  pendingTrickScore: 0,
+  trickBanner: '',
+  ragdollActive: false,
+  ragdollProgress: 0,
+  boostActive: false,
+  boostType: null,
+  boostLabel: '',
+  boostTimeRemaining: 0,
+  boostEnergyPct: 100,
+  magnetActive: false,
+  lowGravActive: false,
+  vehicleLevel: 1,
+  bossActive: false,
+  bossName: null,
+  bossGapMeters: null,
+  rivalCallout: '',
+  finished: false,
+  topSpeedKmh: 0,
+  bestTime: null,
+};
+
+const INITIAL_SNOWDOWN_HUD: SnowdownHudSnapshot = {
+  aliveCount: 6,
+  totalCombatants: 6,
+  playerHp: 150,
+  playerMaxHp: 150,
+  playerShield: 0,
+  playerAlive: true,
+  eliminations: 0,
+  damageDealt: 0,
+  speedKmh: 0,
+  boostEnergyPct: 100,
+  fireCooldownPct: 0,
+  novaCooldownPct: 0,
+  stormRadius: 104,
+  outsideStorm: false,
+  stormPhase: 1,
+  elapsedTime: 0,
+  activeBuffLabel: '',
+  killFeedText: '',
+  ruleset: 'last_rider',
+};
+
+export default function App() {
+  const autostart =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('autostart') === '1';
+
+  const [saveData, setSaveData] = useState<PlayerSaveData>(() => loadPlayerSave());
+
+  const [gameState, setGameState] = useState<GameState>(
+    autostart ? 'playing' : 'title',
+  );
+  const [rideId, setRideId] = useState<RideId>(() => saveData.selectedRideId);
+  const [raceMode, setRaceMode] = useState<RaceMode>('pack');
+  const [selectedBossId, setSelectedBossId] = useState<BossId>('boss_baron');
+  const [muted, setMuted] = useState(false);
+  const [runNonce, setRunNonce] = useState(0);
+  const [unityKitOpen, setUnityKitOpen] = useState(false);
+  const [challengesOpen, setChallengesOpen] = useState(false);
+  const [garageOpen, setGarageOpen] = useState(false);
+  const [snowdownLobbyOpen, setSnowdownLobbyOpen] = useState(false);
+
+  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
+  const [snowdownHud, setSnowdownHud] = useState<SnowdownHudSnapshot>(INITIAL_SNOWDOWN_HUD);
+  const [snowdownResult, setSnowdownResult] = useState<SnowdownMatchResult | null>(null);
+  const [showTouchControls, setShowTouchControls] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 768;
+  });
+
+  useEffect(() => {
+    const syncTouchOnResize = () => {
+      if (window.innerWidth < 768) {
+        setShowTouchControls(true);
+      }
+    };
+    window.addEventListener('resize', syncTouchOnResize);
+    return () => window.removeEventListener('resize', syncTouchOnResize);
+  }, []);
+
+  const touchControlsRef = useRef<TouchControlState>({
+    steer: 0,
+    tuck: false,
+    brake: false,
+    boost: false,
+    jumpQueued: false,
+    recoverQueued: false,
+    fireQueued: false,
+    novaQueued: false,
+  });
+
+  useEffect(() => {
+    document.body.dataset.state = gameState;
+  }, [gameState]);
+
+  const updateSave = useCallback((updater: (prev: PlayerSaveData) => PlayerSaveData) => {
+    setSaveData((prev) => {
+      const nextRaw = updater(prev);
+      const next = applyFreeAccessToSave(nextRaw);
+      persistPlayerSave(next);
+      return next;
+    });
+  }, []);
+
+  const handleSelectOrUnlockRide = useCallback(
+    (id: RideId) => {
+      if (saveData.unlockedRides.includes(id)) {
+        setRideId(id);
+        updateSave((prev) => ({ ...prev, selectedRideId: id }));
+        return;
+      }
+      const ride = RIDES[id];
+      const wallet = {
+        totalCoins: saveData.totalCoins,
+        energyCores: saveData.energyCores,
+        legendTokens: saveData.legendTokens,
+      };
+      if (!canUnlockRide(wallet, ride)) return;
+      updateSave((prev) => {
+        const prevWallet = {
+          totalCoins: prev.totalCoins,
+          energyCores: prev.energyCores,
+          legendTokens: prev.legendTokens,
+        };
+        if (prev.unlockedRides.includes(id)) {
+          return { ...prev, selectedRideId: id };
+        }
+        if (!canUnlockRide(prevWallet, ride)) {
+          return prev;
+        }
+        return {
+          ...prev,
+          totalCoins: TEST_FREE_ALL_MODE ? prev.totalCoins : Math.max(0, prev.totalCoins - ride.unlockCost),
+          energyCores: TEST_FREE_ALL_MODE ? prev.energyCores : Math.max(0, prev.energyCores - (ride.unlockCoreCost ?? 0)),
+          legendTokens: TEST_FREE_ALL_MODE ? prev.legendTokens : Math.max(0, prev.legendTokens - (ride.unlockTokenCost ?? 0)),
+          unlockedRides: [...prev.unlockedRides, id],
+          selectedRideId: id,
+        };
+      });
+      setRideId(id);
+    },
+    [
+      saveData.unlockedRides,
+      saveData.totalCoins,
+      saveData.energyCores,
+      saveData.legendTokens,
+      updateSave,
+    ],
+  );
+
+  const handleSelectOrUnlockOutfit = useCallback(
+    (id: RiderOutfitId) => {
+      if (TEST_FREE_ALL_MODE || saveData.unlockedOutfits.includes(id)) {
+        updateSave((prev) => ({
+          ...prev,
+          unlockedOutfits: prev.unlockedOutfits.includes(id)
+            ? prev.unlockedOutfits
+            : [...prev.unlockedOutfits, id],
+          selectedOutfit: id,
+        }));
+        return;
+      }
+      const cost = RIDER_OUTFITS[id].unlockCost;
+      if (saveData.totalCoins < cost) return;
+      updateSave((prev) => {
+        if (prev.unlockedOutfits.includes(id) || prev.totalCoins < cost) return prev;
+        return {
+          ...prev,
+          totalCoins: Math.max(0, prev.totalCoins - cost),
+          unlockedOutfits: [...prev.unlockedOutfits, id],
+          selectedOutfit: id,
+        };
+      });
+    },
+    [saveData.unlockedOutfits, saveData.totalCoins, updateSave],
+  );
+
+  const handleEvolveRide = useCallback(
+    (id: RideId) => {
+      updateSave((prev) => {
+        const res = evolveVehiclePurchase(
+          {
+            totalCoins: prev.totalCoins,
+            energyCores: prev.energyCores,
+            legendTokens: prev.legendTokens,
+          },
+          prev.vehicleUpgrades[id],
+        );
+        if (!res.evolved) return prev;
+        return {
+          ...prev,
+          totalCoins: res.wallet.totalCoins,
+          energyCores: res.wallet.energyCores,
+          legendTokens: res.wallet.legendTokens,
+          vehicleUpgrades: {
+            ...prev.vehicleUpgrades,
+            [id]: res.upgrade,
+          },
+        };
+      });
+    },
+    [updateSave],
+  );
+
+  const handleUpgradeStat = useCallback(
+    (id: RideId, statKey: VehicleStatKey) => {
+      updateSave((prev) => {
+        const res = upgradeStatPurchase(
+          {
+            totalCoins: prev.totalCoins,
+            energyCores: prev.energyCores,
+            legendTokens: prev.legendTokens,
+          },
+          prev.vehicleUpgrades[id],
+          statKey,
+        );
+        if (!res.upgraded) return prev;
+        return {
+          ...prev,
+          totalCoins: res.wallet.totalCoins,
+          vehicleUpgrades: {
+            ...prev.vehicleUpgrades,
+            [id]: res.upgrade,
+          },
+        };
+      });
+    },
+    [updateSave],
+  );
+
+  const handleUpgradeComponent = useCallback(
+    (id: RideId, slot: ComponentSlot) => {
+      updateSave((prev) => {
+        const res = upgradeComponentPurchase(
+          {
+            totalCoins: prev.totalCoins,
+            energyCores: prev.energyCores,
+            legendTokens: prev.legendTokens,
+          },
+          prev.vehicleUpgrades[id],
+          slot,
+        );
+        if (!res.upgraded) return prev;
+        return {
+          ...prev,
+          totalCoins: res.wallet.totalCoins,
+          vehicleUpgrades: {
+            ...prev.vehicleUpgrades,
+            [id]: res.upgrade,
+          },
+        };
+      });
+    },
+    [updateSave],
+  );
+
+  const handleMaxUpgradeRide = useCallback(
+    (id: RideId) => {
+      if (!TEST_FREE_ALL_MODE) return;
+      updateSave((prev) => ({
+        ...prev,
+        unlockedRides: prev.unlockedRides.includes(id)
+          ? prev.unlockedRides
+          : [...prev.unlockedRides, id],
+        vehicleUpgrades: {
+          ...prev.vehicleUpgrades,
+          [id]: maxUpgradeVehicle(prev.vehicleUpgrades[id]),
+        },
+      }));
+    },
+    [updateSave],
+  );
+
+  const handleEquipComponent = useCallback(
+    (id: RideId, slot: ComponentSlot, optionId: string | null) => {
+      updateSave((prev) => ({
+        ...prev,
+        vehicleUpgrades: {
+          ...prev.vehicleUpgrades,
+          [id]: setComponentEquipped(prev.vehicleUpgrades[id], slot, optionId),
+        },
+      }));
+    },
+    [updateSave],
+  );
+
+  const handleApplyPreset = useCallback(
+    (id: RideId, preset: BuildPresetId) => {
+      updateSave((prev) => ({
+        ...prev,
+        vehicleUpgrades: {
+          ...prev.vehicleUpgrades,
+          [id]: applyBuildPreset(prev.vehicleUpgrades[id], preset),
+        },
+      }));
+    },
+    [updateSave],
+  );
+
+  const handleSetPaint = useCallback(
+    (id: RideId, hex: string | null) => {
+      updateSave((prev) => ({
+        ...prev,
+        vehicleUpgrades: {
+          ...prev.vehicleUpgrades,
+          [id]: {
+            ...prev.vehicleUpgrades[id],
+            paintHex: hex,
+          },
+        },
+      }));
+    },
+    [updateSave],
+  );
+
+  const handleSaveLoadout = useCallback(
+    (id: RideId) => {
+      updateSave((prev) => ({
+        ...prev,
+        savedLoadouts: {
+          ...prev.savedLoadouts,
+          [id]: sanitizeVehicleUpgradeState(prev.vehicleUpgrades[id]),
+        },
+      }));
+    },
+    [updateSave],
+  );
+
+  const handleLoadSavedLoadout = useCallback(
+    (id: RideId) => {
+      updateSave((prev) => {
+        const saved = prev.savedLoadouts[id];
+        if (!saved) return prev;
+        return {
+          ...prev,
+          vehicleUpgrades: {
+            ...prev.vehicleUpgrades,
+            [id]: {
+              ...prev.vehicleUpgrades[id],
+              equippedComponents: { ...saved.equippedComponents },
+              activePreset: saved.activePreset,
+              paintHex: saved.paintHex,
+            },
+          },
+        };
+      });
+    },
+    [updateSave],
+  );
+
+  const handleResetLoadout = useCallback(
+    (id: RideId) => {
+      updateSave((prev) => ({
+        ...prev,
+        vehicleUpgrades: {
+          ...prev.vehicleUpgrades,
+          [id]: resetComponentsToBalanced(prev.vehicleUpgrades[id]),
+        },
+      }));
+    },
+    [updateSave],
+  );
+
+  const handleUpdateSettings = useCallback(
+    (partial: Partial<GameSettings>) => {
+      updateSave((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          ...partial,
+        },
+      }));
+    },
+    [updateSave],
+  );
+
+  const handleUpdateSnowdownSettings = useCallback(
+    (partial: Partial<SnowdownLobbySettings>) => {
+      updateSave((prev) => {
+        const currSd = prev.snowdown ?? getDefaultSnowdownStats();
+        return {
+          ...prev,
+          snowdown: {
+            ...currSd,
+            lobbySettings: {
+              ...currSd.lobbySettings,
+              ...partial,
+            },
+          },
+        };
+      });
+    },
+    [updateSave],
+  );
+
+  const handleStartGame = useCallback(() => {
+    setChallengesOpen(false);
+    setGarageOpen(false);
+    setSnowdownLobbyOpen(false);
+    setRunSummary(null);
+    setSnowdownResult(null);
+    setRunNonce((n) => n + 1);
+    document.body.dataset.state = 'playing';
+    setGameState('playing');
+  }, []);
+
+  const handleRestartRun = useCallback(() => {
+    setRunSummary(null);
+    setSnowdownResult(null);
+    setRunNonce((n) => n + 1);
+    document.body.dataset.state = 'playing';
+    setGameState('playing');
+  }, []);
+
+  const handleReturnToTitle = useCallback(() => {
+    setRunSummary(null);
+    setSnowdownResult(null);
+    setRunNonce((n) => n + 1);
+    document.body.dataset.state = 'title';
+    setGameState('title');
+  }, []);
+
+  const handlePauseToggle = useCallback(() => {
+    setGameState((prev) => {
+      if (prev === 'playing') return 'paused';
+      if (prev === 'paused') return 'playing';
+      return prev;
+    });
+  }, []);
+
+  const handleSnowdownFinish = useCallback((result: SnowdownMatchResult) => {
+    setSnowdownResult(result);
+    setGameState('gameover');
+    document.body.dataset.state = 'gameover';
+    updateSave((prev) => {
+      const currSd = prev.snowdown ?? getDefaultSnowdownStats();
+      const nextBestSurvival =
+        currSd.bestSurvivalTime === null
+          ? result.survivalTime
+          : Math.max(currSd.bestSurvivalTime, result.survivalTime);
+      return {
+        ...prev,
+        totalCoins: prev.totalCoins + result.rewardCoins,
+        snowdown: {
+          ...currSd,
+          matchesPlayed: currSd.matchesPlayed + 1,
+          wins: currSd.wins + (result.victory ? 1 : 0),
+          totalEliminations: currSd.totalEliminations + result.eliminations,
+          bestSurvivalTime: nextBestSurvival,
+        },
+      };
+    });
+  }, [updateSave]);
+
+  const handleRunFinish = useCallback((summary: RunSummary) => {
+    setSaveData((prev) => {
+      const newlyCompleted = evaluateRunChallenges(summary, prev.completedChallenges);
+      const challengeBonus = newlyCompleted.reduce((acc, ch) => acc + ch.rewardCoins, 0);
+
+      let bossCoinBonus = 0;
+      let bossCoreBonus = 0;
+      let bossTokenBonus = 0;
+      let nextTrophies = prev.bossTrophies;
+
+      if (summary.bossDefeated && summary.bossId) {
+        const bossMeta = getMountainBoss(summary.bossId);
+        bossCoinBonus = bossMeta.rewardCoins;
+        bossCoreBonus = bossMeta.rewardCores;
+        bossTokenBonus = bossMeta.rewardTokens;
+        if (!prev.bossTrophies.includes(summary.bossId)) {
+          nextTrophies = [...prev.bossTrophies, summary.bossId];
+        }
+      }
+
+      const totalCoinsReward = summary.totalCoinsReward + challengeBonus + bossCoinBonus;
+      const coresGain = (summary.energyCoresReward ?? 1) + bossCoreBonus;
+      const tokensGain = (summary.legendTokensReward ?? 0) + bossTokenBonus;
+
+      const enrichedSummary: RunSummary = {
+        ...summary,
+        newlyCompletedChallenges: newlyCompleted,
+        totalCoinsReward,
+        energyCoresReward: coresGain,
+        legendTokensReward: tokensGain,
+      };
+
+      setRunSummary(enrichedSummary);
+      setGameState('gameover');
+      document.body.dataset.state = 'gameover';
+
+      const nextSave = applyFreeAccessToSave({
+        ...prev,
+        bestTime: summary.bestTime,
+        totalCoins: prev.totalCoins + totalCoinsReward,
+        energyCores: prev.energyCores + coresGain,
+        legendTokens: TEST_FREE_ALL_MODE
+          ? INFINITE_CURRENCY_AMOUNT
+          : prev.legendTokens + tokensGain,
+        bossTrophies: nextTrophies,
+        completedChallenges: [
+          ...prev.completedChallenges,
+          ...newlyCompleted.map((c) => c.id),
+        ],
+      });
+      persistPlayerSave(nextSave);
+      return nextSave;
+    });
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (unityKitOpen) {
+        if (e.code === 'Escape') {
+          setUnityKitOpen(false);
+        }
+        return;
+      }
+
+      if (garageOpen) {
+        if (e.code === 'Escape') {
+          setGarageOpen(false);
+        }
+        return;
+      }
+
+      if (snowdownLobbyOpen) {
+        if (e.code === 'Escape') {
+          setSnowdownLobbyOpen(false);
+        }
+        return;
+      }
+
+      if (challengesOpen) {
+        if (e.code === 'Escape') {
+          setChallengesOpen(false);
+        }
+        return;
+      }
+
+      if (gameState === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
+        e.preventDefault();
+        handleStartGame();
+        return;
+      }
+
+      if (e.code === 'KeyP' || e.code === 'Escape') {
+        if (gameState === 'playing' || gameState === 'paused') {
+          e.preventDefault();
+          handlePauseToggle();
+        }
+        return;
+      }
+
+      if (e.code === 'KeyM') {
+        setMuted((m) => !m);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    gameState,
+    unityKitOpen,
+    garageOpen,
+    snowdownLobbyOpen,
+    challengesOpen,
+    handleStartGame,
+    handlePauseToggle,
+  ]);
+
+  const rideLevels = useMemo(() => {
+    const out = {} as Record<RideId, EvolutionLevel>;
+    for (const rId of ALL_RIDE_IDS) {
+      out[rId] = saveData.vehicleUpgrades[rId]?.evolutionLevel ?? 1;
+    }
+    return out;
+  }, [saveData.vehicleUpgrades]);
+
+  const snowdownStats = saveData.snowdown ?? getDefaultSnowdownStats();
+
+  return (
+    <main className="relative w-full h-full overflow-hidden bg-sky-200">
+      <SlidewildScene
+        gameState={gameState}
+        rideId={rideId}
+        vehicleUpgrade={saveData.vehicleUpgrades[rideId]}
+        outfitId={saveData.selectedOutfit}
+        raceMode={raceMode}
+        activeBossId={selectedBossId}
+        snowdownSettings={snowdownStats.lobbySettings}
+        settings={saveData.settings}
+        muted={muted}
+        runNonce={runNonce}
+        bestTime={saveData.bestTime}
+        touchControlsRef={touchControlsRef}
+        onHudUpdate={setHud}
+        onRunFinish={handleRunFinish}
+        onSnowdownHudUpdate={setSnowdownHud}
+        onSnowdownFinish={handleSnowdownFinish}
+      />
+
+      <GameHud
+        gameState={gameState}
+        rideId={rideId}
+        unlockedRides={saveData.unlockedRides}
+        rideLevels={rideLevels}
+        selectedOutfit={saveData.selectedOutfit}
+        unlockedOutfits={saveData.unlockedOutfits}
+        completedChallenges={saveData.completedChallenges}
+        bossTrophies={saveData.bossTrophies}
+        raceMode={raceMode}
+        selectedBossId={selectedBossId}
+        challengesOpen={challengesOpen}
+        settings={saveData.settings}
+        muted={muted}
+        totalCoins={saveData.totalCoins}
+        energyCores={saveData.energyCores}
+        legendTokens={saveData.legendTokens}
+        bestTime={saveData.bestTime}
+        hud={hud}
+        runSummary={runSummary}
+        snowdownStats={snowdownStats}
+        snowdownHud={snowdownHud}
+        snowdownResult={snowdownResult}
+        showTouchControls={showTouchControls}
+        touchControlsRef={touchControlsRef}
+        onSelectRide={handleSelectOrUnlockRide}
+        onSelectOutfit={handleSelectOrUnlockOutfit}
+        onSelectRaceMode={setRaceMode}
+        onSelectBoss={setSelectedBossId}
+        onUpdateSettings={handleUpdateSettings}
+        onToggleChallenges={() => setChallengesOpen((v) => !v)}
+        onOpenGarage={() => setGarageOpen(true)}
+        onOpenSnowdownLobby={() => setSnowdownLobbyOpen(true)}
+        onStartGame={handleStartGame}
+        onPauseToggle={handlePauseToggle}
+        onRestartRun={handleRestartRun}
+        onReturnToTitle={handleReturnToTitle}
+        onToggleMute={() => setMuted((m) => !m)}
+        onToggleTouchControls={() => setShowTouchControls((v) => !v)}
+        onOpenUnityKit={() => setUnityKitOpen(true)}
+      />
+
+      <SnowdownLobbyModal
+        open={snowdownLobbyOpen}
+        rideId={rideId}
+        rideLevel={rideLevels[rideId]}
+        snowdownStats={snowdownStats}
+        onUpdateSettings={handleUpdateSnowdownSettings}
+        onOpenGarage={() => setGarageOpen(true)}
+        onStartMatch={handleStartGame}
+        onClose={() => setSnowdownLobbyOpen(false)}
+      />
+
+      <GarageModal
+        open={garageOpen}
+        equippedRideId={rideId}
+        saveData={saveData}
+        onClose={() => setGarageOpen(false)}
+        onSelectOrUnlockRide={handleSelectOrUnlockRide}
+        onSelectOutfit={handleSelectOrUnlockOutfit}
+        onEvolveRide={handleEvolveRide}
+        onMaxUpgradeRide={handleMaxUpgradeRide}
+        onUpgradeStat={handleUpgradeStat}
+        onUpgradeComponent={handleUpgradeComponent}
+        onEquipComponent={handleEquipComponent}
+        onApplyPreset={handleApplyPreset}
+        onSetPaint={handleSetPaint}
+        onSaveLoadout={handleSaveLoadout}
+        onLoadSavedLoadout={handleLoadSavedLoadout}
+        onResetLoadout={handleResetLoadout}
+      />
+
+      <UnityKitModal
+        open={unityKitOpen}
+        onClose={() => setUnityKitOpen(false)}
+      />
+    </main>
+  );
+}
+

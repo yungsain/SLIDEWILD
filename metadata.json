@@ -1,0 +1,6 @@
+{
+  "name": "SLIDEWILD",
+  "description": "Ride. Wreck. Roam. A physics-driven 3D alpine sledding adventure prototype and Unity 6 URP Phase 1 production architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
