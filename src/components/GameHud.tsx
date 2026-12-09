@@ -34,6 +34,7 @@ import {
 } from '../game/progression';
 import { TouchControlState } from '../game/SlidewildScene';
 import { COURSE_LENGTH } from '../game/terrain';
+import { getAchievementCatalog } from '../game/campaign';
 import {
   AtmosphereMode,
   BossId,
@@ -159,6 +160,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   const rideList = Object.values(RIDES);
   const outfitList = Object.values(RIDER_OUTFITS);
   const wallet = { totalCoins, energyCores, legendTokens };
+  const achievementTitleById = Object.fromEntries(getAchievementCatalog().map((item) => [item.id, item.title]));
   const formatRideUnlock = (r: (typeof rideList)[number]) => {
     const parts = [`${r.unlockCost}`];
     if (r.unlockCoreCost) parts.push(`${r.unlockCoreCost}C`);
@@ -1470,6 +1472,19 @@ export const GameHud: React.FC<GameHudProps> = ({
               </p>
             </div>
 
+            {(snowdownResult.newlyUnlockedAchievements?.length ?? 0) > 0 && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-3">
+                <div className="text-[10px] font-black tracking-widest text-amber-300">ACHIEVEMENTS UNLOCKED</div>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {snowdownResult.newlyUnlockedAchievements?.map((id) => (
+                    <span key={id} className="rounded-lg bg-slate-950 px-2 py-1 text-xs font-bold text-white">
+                      {achievementTitleById[id] ?? id}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="rounded-xl bg-slate-950 border border-slate-800 divide-y divide-slate-800/80">
               {snowdownResult.standings.map((row) => (
                 <div
@@ -1589,6 +1604,19 @@ export const GameHud: React.FC<GameHudProps> = ({
                       Boss Challenge Bounty Credited
                     </div>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {(runSummary.newlyUnlockedAchievements?.length ?? 0) > 0 && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-3">
+                <div className="text-[10px] font-black tracking-widest text-amber-300">ACHIEVEMENTS UNLOCKED</div>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {runSummary.newlyUnlockedAchievements?.map((id) => (
+                    <span key={id} className="rounded-lg bg-slate-950 px-2 py-1 text-xs font-bold text-white">
+                      {achievementTitleById[id] ?? id}
+                    </span>
+                  ))}
                 </div>
               </div>
             )}
