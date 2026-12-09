@@ -90,6 +90,7 @@ interface GameHudProps {
   onToggleMute: () => void;
   onToggleTouchControls: () => void;
   onOpenUnityKit: () => void;
+  onOpenCampaign: () => void;
 }
 
 const ATMOSPHERE_OPTIONS: { id: AtmosphereMode; label: string }[] = [
@@ -153,6 +154,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleMute,
   onToggleTouchControls,
   onOpenUnityKit,
+  onOpenCampaign,
 }) => {
   const rideList = Object.values(RIDES);
   const outfitList = Object.values(RIDER_OUTFITS);
@@ -542,6 +544,17 @@ export const GameHud: React.FC<GameHudProps> = ({
 
             {/* Primary Actions (<= 4 menu actions) */}
             <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenCampaign();
+                }}
+                className="flex items-center gap-1.5 px-3 py-2.5 sm:py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs sm:text-sm shadow-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Trophy className="w-4 h-4 text-amber-300" />
+                Campaign
+              </button>
               <button
                 type="button"
                 data-start="true"
