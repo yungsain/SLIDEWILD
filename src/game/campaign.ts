@@ -50,6 +50,7 @@ export interface CareerStats {
 export interface CareerProgress {
   version: 1;
   xp: number;
+  reputation: number;
   completedEventIds: string[];
   eventStars: Record<string, number>;
   achievementIds: string[];
@@ -202,6 +203,7 @@ export function createCareerProgress(now = new Date()): CareerProgress {
   return {
     version: 1,
     xp: 0,
+    reputation: 0,
     completedEventIds: [],
     eventStars: {},
     achievementIds: [],
@@ -233,6 +235,7 @@ export function sanitizeCareerProgress(raw?: Partial<CareerProgress> | null, now
   return {
     version: 1,
     xp: safeCount(raw.xp),
+    reputation: safeCount(raw.reputation),
     completedEventIds: [...new Set(Object.keys(stars).filter((id) => stars[id] > 0))],
     eventStars: stars,
     achievementIds: [...new Set(validAchievementIds)],
@@ -358,7 +361,11 @@ export function applyCareerRun(
     shortcuts: career.stats.shortcuts + (summary.tookShortcut ? 1 : 0),
     bossWins: career.stats.bossWins + (summary.bossDefeated ? 1 : 0),
   };
-  career = { ...career, stats };
+  career = {
+    ...career,
+    stats,
+    reputation: career.reputation + (summary.place === 1 ? 10 : summary.place <= 3 ? 5 : 2) + (summary.bossDefeated ? 15 : 0),
+  };
 
   if (eventId) {
     const event = CAMPAIGN_EVENTS.find((item) => item.id === eventId);
@@ -371,6 +378,7 @@ export function applyCareerRun(
         career = {
           ...career,
           eventStars: { ...career.eventStars, [eventId]: stars },
+          reputation: career.reputation + newStars * 3,
           completedEventIds: firstClear ? [...career.completedEventIds, eventId] : career.completedEventIds,
         };
         xpEarned += event.rewardXp * (firstClear ? 1 : 0) + newStars * 25;
@@ -411,6 +419,7 @@ export function applyCareerSnowdown(
       snowdownMatches: previousStats.snowdownMatches + 1,
       snowdownWins: previousStats.snowdownWins + (result.victory ? 1 : 0),
     },
+    reputation: career.reputation + (result.victory ? 12 : result.place <= 3 ? 5 : 2),
   };
   let xpEarned = 0;
   let coinsEarned = 0;
@@ -426,6 +435,7 @@ export function applyCareerSnowdown(
         career = {
           ...career,
           eventStars: { ...career.eventStars, [eventId]: stars },
+          reputation: career.reputation + newStars * 3,
           completedEventIds: firstClear ? [...career.completedEventIds, eventId] : career.completedEventIds,
         };
         xpEarned += event.rewardXp * (firstClear ? 1 : 0) + newStars * 25;
