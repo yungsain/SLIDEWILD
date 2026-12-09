@@ -40,6 +40,7 @@ import {
 } from '../game/progression';
 import { TouchControlState } from '../game/SlidewildScene';
 import { COURSE_LENGTH } from '../game/terrain';
+import { getAchievementCatalog } from '../game/campaign';
 import {
   AtmosphereMode,
   BossId,
@@ -99,6 +100,7 @@ interface GameHudProps {
   onToggleMute: () => void;
   onToggleTouchControls: () => void;
   onOpenUnityKit: () => void;
+  onOpenCampaign: () => void;
 }
 
 const ATMOSPHERE_OPTIONS: { id: AtmosphereMode; label: string }[] = [
@@ -162,10 +164,12 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleMute,
   onToggleTouchControls,
   onOpenUnityKit,
+  onOpenCampaign,
 }) => {
   const rideList = Object.values(RIDES);
   const outfitList = Object.values(RIDER_OUTFITS);
   const wallet = { totalCoins, energyCores, legendTokens };
+  const achievementTitleById = Object.fromEntries(getAchievementCatalog().map((item) => [item.id, item.title]));
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
@@ -614,6 +618,17 @@ export const GameHud: React.FC<GameHudProps> = ({
 
             {/* Primary Actions (<= 4 menu actions) */}
             <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenCampaign();
+                }}
+                className="flex items-center gap-1.5 px-3 py-2.5 sm:py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs sm:text-sm shadow-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Trophy className="w-4 h-4 text-amber-300" />
+                Campaign
+              </button>
               <button
                 type="button"
                 data-start="true"
@@ -2119,6 +2134,18 @@ export const GameHud: React.FC<GameHudProps> = ({
               </p>
             </div>
 
+            {(snowdownResult.newlyUnlockedAchievements?.length ?? 0) > 0 && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-3">
+                <div className="text-[10px] font-black tracking-widest text-amber-300">ACHIEVEMENTS UNLOCKED</div>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {snowdownResult.newlyUnlockedAchievements?.map((id) => (
+                    <span key={id} className="rounded-lg bg-slate-950 px-2 py-1 text-xs font-bold text-white">
+                      {achievementTitleById[id] ?? id}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="rounded-xl bg-slate-950 border border-slate-800 divide-y divide-slate-800/80">
               {snowdownResult.standings.map((row) => (
                 <div
@@ -2157,6 +2184,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <div className="text-[11px] text-slate-400">Survival &amp; Reward</div>
                 <div className="font-mono-tabular text-sm sm:text-base font-bold text-amber-300 mt-0.5">
                   {formatRunTime(snowdownResult.survivalTime)} · +{snowdownResult.rewardCoins} Coins
+                  {(snowdownResult.careerXpReward ?? 0) > 0 && <span className="ml-1.5 text-sky-300">+{snowdownResult.careerXpReward} XP</span>}
+                  {(snowdownResult.campaignStars ?? 0) > 0 && <span className="ml-1.5 text-amber-200">+{snowdownResult.campaignStars} medals</span>}
                 </div>
               </div>
             </div>
@@ -2257,6 +2286,18 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             )}
 
+            {(runSummary.newlyUnlockedAchievements?.length ?? 0) > 0 && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-3">
+                <div className="text-[10px] font-black tracking-widest text-amber-300">ACHIEVEMENTS UNLOCKED</div>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {runSummary.newlyUnlockedAchievements?.map((id) => (
+                    <span key={id} className="rounded-lg bg-slate-950 px-2 py-1 text-xs font-bold text-white">
+                      {achievementTitleById[id] ?? id}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
             {/* Race Standings Table */}
             <div className="rounded-xl bg-slate-950 border border-slate-800 divide-y divide-slate-800/80">
               {runSummary.standings.map((s) => (
@@ -2355,6 +2396,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                       +{runSummary.legendTokensReward} Token
                     </span>
                   )}
+                  {(runSummary.careerXpReward ?? 0) > 0 && <span className="text-sky-300 text-xs ml-1.5">+{runSummary.careerXpReward} XP</span>}
+                  {(runSummary.campaignStars ?? 0) > 0 && <span className="text-amber-200 text-xs ml-1.5">+{runSummary.campaignStars} Medals</span>}
                 </div>
               </div>
             </div>
