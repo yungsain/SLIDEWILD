@@ -25,7 +25,7 @@ const eventKindLabel: Record<CampaignEvent['kind'], string> = {
   race: 'DOWNHILL RACE',
   trick: 'STUNT EVENT',
   time_trial: 'TIME TRIAL',
-  champion: 'CHAMPION RACE',
+  champion: 'REGION CHAMPIONSHIP',
   snowdown: 'SNOWDOWN',
 };
 
@@ -99,6 +99,7 @@ export function CampaignHub({ career, networkRoomActive, onClose, onStartEvent, 
             </h2>
             <div className="mt-3 flex items-center gap-3">
               <span className="rounded-lg bg-amber-400 px-2.5 py-1 text-xs font-black text-slate-950">LEVEL {level}</span>
+              <span className="rounded-lg bg-indigo-500/20 px-2.5 py-1 text-xs font-black text-indigo-200">REP {career.reputation.toLocaleString()}</span>
               <div className="min-w-28 flex-1">
                 <div className="mb-1 flex justify-between text-[10px] font-semibold text-slate-400">
                   <span>{career.xp.toLocaleString()} career XP</span>
