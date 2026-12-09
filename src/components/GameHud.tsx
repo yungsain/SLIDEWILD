@@ -1508,6 +1508,12 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <div className="text-[11px] text-slate-400">Survival &amp; Reward</div>
                 <div className="font-mono-tabular text-sm sm:text-base font-bold text-amber-300 mt-0.5">
                   {formatRunTime(snowdownResult.survivalTime)} · +{snowdownResult.rewardCoins} Coins
+                  {(snowdownResult.careerXpReward ?? 0) > 0 && (
+                    <span className="ml-1.5 text-sky-300">+{snowdownResult.careerXpReward} XP</span>
+                  )}
+                  {(snowdownResult.campaignStars ?? 0) > 0 && (
+                    <span className="ml-1.5 text-amber-200">+{snowdownResult.campaignStars} medals</span>
+                  )}
                 </div>
               </div>
             </div>
@@ -1683,6 +1689,16 @@ export const GameHud: React.FC<GameHudProps> = ({
                   {(runSummary.legendTokensReward ?? 0) > 0 && (
                     <span className="text-yellow-300 text-xs ml-1.5">
                       +{runSummary.legendTokensReward} Token
+                    </span>
+                  )}
+                  {(runSummary.careerXpReward ?? 0) > 0 && (
+                    <span className="text-sky-300 text-xs ml-1.5">
+                      +{runSummary.careerXpReward} XP
+                    </span>
+                  )}
+                  {(runSummary.campaignStars ?? 0) > 0 && (
+                    <span className="text-amber-200 text-xs ml-1.5">
+                      +{runSummary.campaignStars} Medals
                     </span>
                   )}
                 </div>
