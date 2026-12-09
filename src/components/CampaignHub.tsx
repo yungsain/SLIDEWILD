@@ -15,6 +15,7 @@ type HubTab = 'campaign' | 'challenges' | 'achievements' | 'store';
 
 interface CampaignHubProps {
   career: CareerProgress;
+  networkRoomActive: boolean;
   onClose: () => void;
   onStartEvent: (eventId: string) => void;
   onClaimChallenge: (period: 'daily' | 'weekly', challengeId: string) => void;
@@ -28,7 +29,7 @@ const eventKindLabel: Record<CampaignEvent['kind'], string> = {
   snowdown: 'SNOWDOWN',
 };
 
-export function CampaignHub({ career, onClose, onStartEvent, onClaimChallenge }: CampaignHubProps) {
+export function CampaignHub({ career, networkRoomActive, onClose, onStartEvent, onClaimChallenge }: CampaignHubProps) {
   const [tab, setTab] = useState<HubTab>('campaign');
   const level = getPlayerLevel(career.xp);
   const levelProgress = getXpIntoLevel(career.xp);
@@ -142,6 +143,11 @@ export function CampaignHub({ career, onClose, onStartEvent, onClaimChallenge }:
               <p className="text-xs leading-relaxed text-slate-400">
                 Earn medals through the existing Frostbite mountain course and Snowdown arena. Region names organize the campaign; this build reuses the current environments and does not imply four new maps.
               </p>
+              {networkRoomActive && (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-100">
+                  Leave the active multiplayer room before starting a campaign event. Multiplayer racing and Snowdown remain available from their existing menus.
+                </div>
+              )}
               {CAMPAIGN_REGIONS.map((region) => {
                 const regionIndex = CAMPAIGN_REGIONS.findIndex((item) => item.id === region.id);
                 const previous = regionIndex > 0 ? CAMPAIGN_REGIONS[regionIndex - 1] : null;
@@ -173,11 +179,11 @@ export function CampaignHub({ career, onClose, onStartEvent, onClaimChallenge }:
                             </div>
                             <button
                               type="button"
-                              disabled={!unlocked}
+                              disabled={!unlocked || networkRoomActive}
                               onClick={() => onStartEvent(event.id)}
                               className={`shrink-0 rounded-lg px-3 py-2 text-xs font-extrabold ${unlocked ? 'bg-amber-400 text-slate-950 hover:bg-amber-300' : 'cursor-not-allowed bg-slate-800 text-slate-500'}`}
                             >
-                              {unlocked ? (stars ? 'Replay' : 'Start') : 'Locked'}
+                              {networkRoomActive ? 'Room active' : unlocked ? (stars ? 'Replay' : 'Start') : 'Locked'}
                             </button>
                           </article>
                         );
