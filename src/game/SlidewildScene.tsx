@@ -3,26 +3,35 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SlidewildAudio } from './audio';
 import {
+  applyRemotePackTelemetry,
   computeBossGapMeters,
   computeStandings,
+  createBossEncounterRuntime,
   createRaceRoster,
   getMountainBoss,
   resolveRacerCollisions,
   stepAiRacers,
+  stepBossEncounter,
 } from './ai';
 import {
   buildAlpineLodge,
   buildBoosterMesh,
   buildBossCrownAura,
+  buildBossHazardMesh,
   buildCampfire,
   buildFinishArch,
+  buildFrozenLake,
+  buildGeyserVentMesh,
   buildIceArch,
+  buildIceBarrierMesh,
+  buildIceCaveTunnel,
   buildRampMesh,
   buildRideMesh,
   buildRiderRig,
   buildSkiLiftChair,
   buildSkiLiftPylon,
   buildSnowman,
+  buildStealthDriftMesh,
   buildTimberBridge,
 } from './models';
 import {
@@ -40,13 +49,22 @@ import {
   SNOWDOWN_ARENA_RADIUS,
   SNOWDOWN_PILLARS,
   SNOWDOWN_RAMPS,
+  SNOWDOWN_STEALTH_ZONES,
+  applyRemoteBarrierUpdate,
+  applyRemoteCombatAction,
+  applyRemoteDamageEvent,
+  applyRemotePickupClaim,
+  applyRemoteTelemetry,
+  applyRemoteWorldSync,
   arenaBaseHeightAt,
   arenaHeightAt,
   arenaSurfaceAt,
+  buildSnowdownWorldSync,
   computeSnowdownHud,
   computeSnowdownResult,
   createSnowdownState,
   stepSnowdownMatch,
+  syncSnowdownRoomMembership,
 } from './snowdown';
 import {
   COURSE_BOOSTERS,
@@ -78,9 +96,11 @@ import {
   AiRacerState,
   AtmosphereMode,
   BoosterType,
+  BossEncounterRuntime,
   BossId,
   GameSettings,
   GameState,
+  GraphicsQuality,
   HudSnapshot,
   InputState,
   RaceMode,
@@ -98,6 +118,8 @@ import {
   createDefaultVehicleUpgradeState,
   getVisualSpecFromUpgrade,
 } from './upgrades';
+import { sharedMultiplayerClient } from '../net/multiplayerClient';
+import type { NetRoomSnapshot } from '../net/multiplayerProtocol';
 
 export interface TouchControlState {
   steer: number;
@@ -106,8 +128,16 @@ export interface TouchControlState {
   boost: boolean;
   jumpQueued: boolean;
   recoverQueued: boolean;
+  abilityQueued?: boolean;
   fireQueued?: boolean;
+  powerQueued?: boolean;
   novaQueued?: boolean;
+  superQueued?: boolean;
+  blockHeld?: boolean;
+  dodgeQueued?: boolean;
+  targetLockQueued?: boolean;
+  targetCycleQueued?: boolean;
+  spectateFinishQueued?: boolean;
 }
 
 interface SlidewildSceneProps {
@@ -118,6 +148,8 @@ interface SlidewildSceneProps {
   raceMode?: RaceMode;
   activeBossId?: BossId | null;
   snowdownSettings?: SnowdownLobbySettings;
+  networkRoom?: NetRoomSnapshot | null;
+  localClientId?: string | null;
   settings: GameSettings;
   muted: boolean;
   runNonce: number;
@@ -133,6 +165,7 @@ interface SlidewildSceneProps {
 const _camDesired = new THREE.Vector3();
 const _camLookTarget = new THREE.Vector3();
 const _dummy = new THREE.Object3D();
+const _projVec = new THREE.Vector3();
 
 export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
   gameState,
@@ -142,6 +175,8 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
   raceMode = 'pack',
   activeBossId = 'boss_baron',
   snowdownSettings,
+  networkRoom = null,
+  localClientId = null,
   settings,
   muted,
   runNonce,
@@ -165,6 +200,8 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
   const snowdownSettingsRef = useRef<SnowdownLobbySettings>(
     snowdownSettings ?? getDefaultSnowdownLobbySettings(),
   );
+  const networkRoomRef = useRef<NetRoomSnapshot | null>(networkRoom);
+  const localClientIdRef = useRef<string | null>(localClientId);
   const settingsRef = useRef<GameSettings>(settings);
   const mutedRef = useRef<boolean>(muted);
   const bestTimeRef = useRef<number | null>(bestTime);
@@ -178,6 +215,7 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
   const swapRideMeshRef = useRef<((id: RideId) => void) | null>(null);
   const applyAtmosphereRef = useRef<((mode: AtmosphereMode) => void) | null>(null);
   const applyOutfitRef = useRef<((id: RiderOutfitId) => void) | null>(null);
+  const applyGraphicsRef = useRef<((quality: GraphicsQuality) => void) | null>(null);
 
   useEffect(() => {
     const prev = gameStateRef.current;
@@ -185,6 +223,7 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
     if (gameState === 'playing') {
       audioRef.current?.unlock();
       audioRef.current?.setPlayingActive(true);
+      audioRef.current?.setBossMusicMode(raceModeRef.current === 'boss');
       if (prev === 'title') {
         audioRef.current?.playStartWhoosh();
         if (raceModeRef.current === 'boss') {
@@ -193,6 +232,7 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
       }
     } else {
       audioRef.current?.setPlayingActive(false);
+      audioRef.current?.setBossMusicMode(false);
       audioRef.current?.updateContinuous(false, 0, true, 'packed', 0);
     }
   }, [gameState]);
@@ -228,11 +268,27 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
   }, [snowdownSettings]);
 
   useEffect(() => {
+    networkRoomRef.current = networkRoom ?? null;
+    localClientIdRef.current = localClientId ?? null;
+    if (
+      (raceModeRef.current === 'snowdown' || raceModeRef.current === 'pack') &&
+      gameStateRef.current === 'title'
+    ) {
+      resetTriggerRef.current?.();
+    }
+  }, [networkRoom, localClientId]);
+
+  useEffect(() => {
     const prevAtm = settingsRef.current.atmosphere;
+    const prevGfx = settingsRef.current.graphicsQuality ?? 'auto';
     settingsRef.current = settings;
     audioRef.current?.setMusicEnabled(settings.musicEnabled);
     if (prevAtm !== settings.atmosphere) {
       applyAtmosphereRef.current?.(settings.atmosphere);
+    }
+    const nextGfx = settings.graphicsQuality ?? 'auto';
+    if (prevGfx !== nextGfx) {
+      applyGraphicsRef.current?.(nextGfx);
     }
   }, [settings]);
 
@@ -619,6 +675,24 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
       mountainWorldGroup.add(iceArch);
     }
 
+    // Scenic Crystalline Ice Cave Tunnel along mid-mountain glacier pass & Frozen Alpine Lake
+    const iceCaveZ = -1260;
+    const iceCaveX = trailCenterX(iceCaveZ);
+    const iceCave = buildIceCaveTunnel();
+    iceCave.position.set(iceCaveX, baseTerrainHeightAt(iceCaveX, iceCaveZ) - 0.65, iceCaveZ);
+    iceCave.rotation.x = -0.22;
+    mountainWorldGroup.add(iceCave);
+
+    const lakeZ = -2090;
+    const lakeX = trailCenterX(lakeZ) + 33;
+    const frozenLake = buildFrozenLake();
+    frozenLake.position.set(lakeX, baseTerrainHeightAt(lakeX, lakeZ) - 0.15, lakeZ);
+    mountainWorldGroup.add(frozenLake);
+
+    // Boss Encounter Telegraph & Hazard Group
+    const bossHazardGroup = new THREE.Group();
+    mountainWorldGroup.add(bossHazardGroup);
+
     // Overhead Ski Lift Line running down the left flank of the 2.2 km mountain
     const liftCablePts: THREE.Vector3[] = [];
     for (let z = -35; z >= -2120; z -= 260) {
@@ -992,11 +1066,11 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
     const rimPeaks = new THREE.InstancedMesh(peakGeo, peakMat, rimPeakCount);
     for (let i = 0; i < rimPeakCount; i++) {
       const ang = (i / rimPeakCount) * Math.PI * 2;
-      const rad = 136 + (i % 3) * 18;
+      const rad = 156 + (i % 3) * 16;
       _dummy.position.set(Math.cos(ang) * rad, -8, Math.sin(ang) * rad);
       _dummy.rotation.set(0, ang + i * 0.4, 0);
-      const sc = 0.85 + (i % 4) * 0.22;
-      _dummy.scale.set(sc, sc * 0.95, sc);
+      const sc = 0.72 + (i % 4) * 0.14;
+      _dummy.scale.set(sc, sc * 0.92, sc);
       _dummy.updateMatrix();
       rimPeaks.setMatrixAt(i, _dummy.matrix);
     }
@@ -1039,21 +1113,92 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
     arenaNovaRing.visible = false;
     snowdownWorldGroup.add(arenaNovaRing);
 
-    // Pre-allocated Frost Bolt / Snowball Projectile Pool (28 spheres)
-    const PROJ_POOL_SIZE = 28;
+    // Pre-allocated Frost Bolt / Cryo Lance / Super Orb Projectile Pool (36 spheres)
+    const PROJ_POOL_SIZE = 36;
     const projGeo = new THREE.SphereGeometry(0.46, 10, 8);
-    const projMat = new THREE.MeshStandardMaterial({
+    const projMatBolt = new THREE.MeshStandardMaterial({
       color: 0xe0f2fe,
       emissive: 0x38bdf8,
       emissiveIntensity: 1.5,
       roughness: 0.15,
     });
+    const projMatLance = new THREE.MeshStandardMaterial({
+      color: 0xa5f3fc,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.9,
+      roughness: 0.12,
+    });
+    const projMatSuper = new THREE.MeshStandardMaterial({
+      color: 0xfde68a,
+      emissive: 0xa855f7,
+      emissiveIntensity: 2.1,
+      roughness: 0.1,
+    });
     const arenaProjMeshes: THREE.Mesh[] = Array.from({ length: PROJ_POOL_SIZE }, () => {
-      const m = new THREE.Mesh(projGeo, projMat);
+      const m = new THREE.Mesh(projGeo, projMatBolt);
       m.visible = false;
       snowdownWorldGroup.add(m);
       return m;
     });
+
+    // Tactical Stealth Zones (Swirling Snowdrifts)
+    for (const sz of SNOWDOWN_STEALTH_ZONES) {
+      const mesh = buildStealthDriftMesh(sz.radius);
+      mesh.position.set(sz.x, arenaBaseHeightAt(sz.x, sz.z) - 0.04, sz.z);
+      snowdownWorldGroup.add(mesh);
+    }
+
+    // Destructible Ice Barrier Cover Props
+    interface ArenaBarrierVisual {
+      id: string;
+      group: THREE.Group;
+      core: THREE.Group;
+    }
+    let arenaBarrierVisuals: ArenaBarrierVisual[] = [];
+    const rebuildArenaBarriers = (sdState: SnowdownState) => {
+      for (const old of arenaBarrierVisuals) {
+        snowdownWorldGroup.remove(old.group);
+      }
+      arenaBarrierVisuals = sdState.iceBarriers.map((b) => {
+        const built = buildIceBarrierMesh(b.radius, b.height);
+        built.group.position.set(b.x, arenaBaseHeightAt(b.x, b.z) - 0.08, b.z);
+        snowdownWorldGroup.add(built.group);
+        return { id: b.id, ...built };
+      });
+    };
+
+    // Pulsing Cryo Geyser Hazard Vents
+    interface ArenaHazardVisual {
+      id: string;
+      group: THREE.Group;
+      ring: THREE.Mesh;
+      plume: THREE.Mesh;
+    }
+    let arenaHazardVisuals: ArenaHazardVisual[] = [];
+    const rebuildArenaHazards = (sdState: SnowdownState) => {
+      for (const old of arenaHazardVisuals) {
+        snowdownWorldGroup.remove(old.group);
+      }
+      arenaHazardVisuals = sdState.hazards.map((h) => {
+        const built = buildGeyserVentMesh(h.radius);
+        built.group.position.set(h.x, arenaBaseHeightAt(h.x, h.z) - 0.04, h.z);
+        snowdownWorldGroup.add(built.group);
+        return { id: h.id, ...built };
+      });
+    };
+
+    // 3D Target Lock Ground Reticle
+    const targetLockRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.75, 0.1, 8, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0xf43f5e,
+        transparent: true,
+        opacity: 0.9,
+      }),
+    );
+    targetLockRing.rotation.x = Math.PI * 0.5;
+    targetLockRing.visible = false;
+    snowdownWorldGroup.add(targetLockRing);
 
     // Arena Booster Pickup Crystals
     interface ArenaPickupVisual {
@@ -1069,6 +1214,8 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
       shockwave_pulse: 0xa855f7,
       gravity_flip: 0xc084fc,
       turbo_pad: 0x38bdf8,
+      heal_pack: 0x10b981,
+      energy_cell: 0x22d3ee,
     };
     const rebuildArenaPickups = (sdState: SnowdownState) => {
       for (const old of arenaPickupVisuals) {
@@ -1105,15 +1252,16 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
       });
     };
 
-    // Player Invincible Shield Bubble (used in Snowdown when invincibleTimer > 0)
+    // Player Invincible / Block / Super Shield Bubble
+    const playerShieldMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+    });
     const playerShieldBubble = new THREE.Mesh(
-      new THREE.SphereGeometry(1.38, 18, 14),
-      new THREE.MeshBasicMaterial({
-        color: 0xfacc15,
-        transparent: true,
-        opacity: 0.2,
-        depthWrite: false,
-      }),
+      new THREE.SphereGeometry(1.42, 18, 14),
+      playerShieldMat,
     );
     playerShieldBubble.position.y = 0.65;
     playerShieldBubble.visible = false;
@@ -1195,7 +1343,7 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
         let bossAura: THREE.Group | null = null;
         if (profile.isBoss && profile.bossId) {
           const bossMeta = getMountainBoss(profile.bossId);
-          bossAura = buildBossCrownAura(bossMeta.accentHex);
+          bossAura = buildBossCrownAura(bossMeta.accentHex, profile.bossId);
           group.add(bossAura);
         }
 
@@ -1386,25 +1534,160 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
     const getInitMaxBoost = () =>
       computeEffectiveRideStats(RIDES[rideIdRef.current], vehicleUpgradeRef.current).boostCapacity;
 
-    // Physics State, AI Racers, Snowdown Arena State & Audio
+    let activeParticleCap = isSoftwareGl ? 140 : PARTICLE_COUNT;
+    let autoQualityTier: 0 | 1 | 2 = window.matchMedia('(pointer: coarse)').matches ? 1 : 2;
+    let perfAccum = 0;
+    let perfFrames = 0;
+
+    const applyGraphicsTier = (tier: 0 | 1 | 2) => {
+      if (isSoftwareGl) {
+        renderer.setPixelRatio(1);
+        sunLight.castShadow = false;
+        renderer.shadowMap.enabled = false;
+        activeParticleCap = 175;
+      } else if (tier === 0) {
+        renderer.setPixelRatio(1);
+        sunLight.castShadow = false;
+        renderer.shadowMap.enabled = false;
+        activeParticleCap = 175;
+      } else if (tier === 1) {
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
+        sunLight.castShadow = true;
+        renderer.shadowMap.enabled = true;
+        activeParticleCap = 215;
+      } else {
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        sunLight.castShadow = true;
+        renderer.shadowMap.enabled = true;
+        activeParticleCap = PARTICLE_COUNT;
+      }
+      for (let i = activeParticleCap; i < PARTICLE_COUNT; i++) {
+        pPositions[i * 3 + 1] = -999;
+      }
+      particlePosAttr.needsUpdate = true;
+    };
+
+    applyGraphicsRef.current = (quality: GraphicsQuality) => {
+      if (quality === 'low') applyGraphicsTier(0);
+      else if (quality === 'medium') applyGraphicsTier(1);
+      else if (quality === 'high') applyGraphicsTier(2);
+      else applyGraphicsTier(autoQualityTier);
+    };
+    applyGraphicsRef.current(settingsRef.current.graphicsQuality ?? 'auto');
+
+    // Physics State, AI Racers, Boss Encounter, Snowdown Arena State & Audio
     let phys = createInitialPhysicsState(getInitMaxBoost());
-    let aiRacers = createRaceRoster(raceModeRef.current, activeBossIdRef.current);
+    let aiRacers = createRaceRoster(
+      raceModeRef.current,
+      activeBossIdRef.current,
+      networkRoomRef.current,
+      localClientIdRef.current ?? sharedMultiplayerClient.getClientId(),
+    );
+    let bossRuntime: BossEncounterRuntime | null =
+      raceModeRef.current === 'boss' && activeBossIdRef.current
+        ? createBossEncounterRuntime(activeBossIdRef.current)
+        : null;
+    const bossHazardVisuals = new Map<string, ReturnType<typeof buildBossHazardMesh>>();
+    const clearBossHazardVisuals = () => {
+      for (const v of bossHazardVisuals.values()) {
+        bossHazardGroup.remove(v.group);
+        disposeGroupMeshes(v.group);
+      }
+      bossHazardVisuals.clear();
+    };
+
     let snowdownState = createSnowdownState(
       rideIdRef.current,
       vehicleUpgradeRef.current,
       outfitIdRef.current,
       snowdownSettingsRef.current,
+      settingsRef.current.playerName ?? 'You',
+      networkRoomRef.current,
+      localClientIdRef.current ?? sharedMultiplayerClient.getClientId(),
     );
     rebuildAiVisuals(aiRacers);
     rebuildSnowdownVisuals(snowdownState);
     rebuildArenaPickups(snowdownState);
+    rebuildArenaBarriers(snowdownState);
+    rebuildArenaHazards(snowdownState);
     const audio = new SlidewildAudio();
     audio.setMuted(mutedRef.current);
     audio.setMusicEnabled(settingsRef.current.musicEnabled);
     audioRef.current = audio;
 
+    // Subscribe to live multiplayer events without clobbering React UI lobby listeners
+    const unsubscribeNet = sharedMultiplayerClient.subscribe({
+      onRoomUpdated: (room) => {
+        if (raceModeRef.current === 'snowdown') {
+          syncSnowdownRoomMembership(snowdownState, room);
+        } else if (raceModeRef.current === 'pack' && room) {
+          const memberIds = new Set(room.members.map((m) => `net_${m.clientId}`));
+          const beforeLen = aiRacers.length;
+          aiRacers = aiRacers.filter(
+            (a) =>
+              !(a.profile as typeof a.profile & { isLanPeer?: boolean }).isLanPeer ||
+              memberIds.has(a.profile.id),
+          );
+          if (aiRacers.length !== beforeLen) {
+            rebuildAiVisuals(aiRacers);
+          }
+        }
+      },
+      onTelemetry: (telemetry) => {
+        if (raceModeRef.current === 'snowdown') {
+          applyRemoteTelemetry(
+            snowdownState,
+            telemetry,
+            sharedMultiplayerClient.getClientId(),
+          );
+        } else if (raceModeRef.current === 'pack') {
+          applyRemotePackTelemetry(
+            aiRacers,
+            telemetry,
+            sharedMultiplayerClient.getClientId(),
+          );
+        }
+      },
+      onWorldSync: (sync) => {
+        if (raceModeRef.current === 'snowdown' && !sharedMultiplayerClient.isHost()) {
+          applyRemoteWorldSync(snowdownState, sync);
+        }
+      },
+      onCombatAction: (action) => {
+        if (raceModeRef.current === 'snowdown') {
+          applyRemoteCombatAction(snowdownState, action);
+          if (action.kind === 'dodge') audio.playDodge();
+          else if (action.kind === 'block') audio.playBlockDeflect();
+        }
+      },
+      onCombatDamage: (damage, vitals, eliminatedName) => {
+        if (raceModeRef.current === 'snowdown') {
+          applyRemoteDamageEvent(
+            snowdownState,
+            damage,
+            vitals,
+            eliminatedName,
+            sharedMultiplayerClient.getClientId(),
+          );
+        }
+      },
+      onPickupClaimed: (pickupId) => {
+        if (raceModeRef.current === 'snowdown') {
+          applyRemotePickupClaim(snowdownState, pickupId);
+        }
+      },
+      onBarrierUpdated: (barrierId, hp) => {
+        if (raceModeRef.current === 'snowdown') {
+          applyRemoteBarrierUpdate(snowdownState, barrierId, hp);
+        }
+      },
+    });
+
     let cameraTrauma = 0;
     let hudEmitAccum = 0;
+    let netTelemetryAccum = 0;
+    let worldSyncAccum = 0;
+    let netSeq = 1;
     let finishReported = false;
     let tourClock = 0;
     let squashY = 1;
@@ -1435,29 +1718,79 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
       camera.lookAt(phys.x, phys.y + 1, phys.z - 14);
     }
 
+    const emitProjectedSnowdownHud = () => {
+      const snap = computeSnowdownHud(snowdownState);
+      camera.updateMatrixWorld();
+      if (snap.lockedTarget) {
+        const tgt = snowdownState.combatants.find((c) => c.id === snap.lockedTarget!.id);
+        if (tgt) {
+          _projVec.set(tgt.x, tgt.y + 1.55, tgt.z).project(camera);
+          snap.lockedTarget.onScreen = _projVec.z >= -1 && _projVec.z <= 1;
+          snap.lockedTarget.screenX = THREE.MathUtils.clamp((_projVec.x * 0.5 + 0.5) * 100, 4, 96);
+          snap.lockedTarget.screenY = THREE.MathUtils.clamp((-_projVec.y * 0.5 + 0.5) * 100, 8, 88);
+        }
+      }
+      if (snowdownState.damagePopups.length > 0) {
+        snap.damagePopups = snowdownState.damagePopups
+          .map((dp) => {
+            _projVec.set(dp.x, dp.y + 1.5, dp.z).project(camera);
+            if (_projVec.z < -1 || _projVec.z > 1) return null;
+            return {
+              id: dp.id,
+              amount: dp.amount,
+              label: dp.label,
+              isCritOrCounter: dp.isCritOrCounter,
+              isHeal: dp.isHeal,
+              screenX: THREE.MathUtils.clamp((_projVec.x * 0.5 + 0.5) * 100, 5, 95),
+              screenY: THREE.MathUtils.clamp((-_projVec.y * 0.5 + 0.5) * 100, 10, 86),
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null);
+      }
+      onSnowdownHudUpdateRef.current?.(snap);
+    };
+
     resetTriggerRef.current = () => {
       const isSnowdown = raceModeRef.current === 'snowdown';
       mountainWorldGroup.visible = !isSnowdown;
       snowdownWorldGroup.visible = isSnowdown;
       playerShieldBubble.visible = false;
+      targetLockRing.visible = false;
+      clearBossHazardVisuals();
 
       phys = createInitialPhysicsState(getInitMaxBoost());
-      aiRacers = createRaceRoster(raceModeRef.current, activeBossIdRef.current);
+      aiRacers = createRaceRoster(
+        raceModeRef.current,
+        activeBossIdRef.current,
+        networkRoomRef.current,
+        localClientIdRef.current ?? sharedMultiplayerClient.getClientId(),
+      );
+      bossRuntime =
+        raceModeRef.current === 'boss' && activeBossIdRef.current
+          ? createBossEncounterRuntime(activeBossIdRef.current)
+          : null;
       snowdownState = createSnowdownState(
         rideIdRef.current,
         vehicleUpgradeRef.current,
         outfitIdRef.current,
         snowdownSettingsRef.current,
+        settingsRef.current.playerName ?? 'You',
+        networkRoomRef.current,
+        localClientIdRef.current ?? sharedMultiplayerClient.getClientId(),
       );
       rebuildAiVisuals(aiRacers);
       rebuildSnowdownVisuals(snowdownState);
       rebuildArenaPickups(snowdownState);
+      rebuildArenaBarriers(snowdownState);
+      rebuildArenaHazards(snowdownState);
       for (const pm of arenaProjMeshes) pm.visible = false;
       arenaNovaRing.visible = false;
 
       cameraTrauma = 0;
       finishReported = false;
       hudEmitAccum = 99;
+      netTelemetryAccum = 0;
+      worldSyncAccum = 0;
       squashY = 1;
       squashXZ = 1;
       prevLeaderId = 'player';
@@ -1502,7 +1835,7 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
           camera.position.copy(_camDesired);
           camera.lookAt(0, 1.5, 0);
         }
-        onSnowdownHudUpdateRef.current?.(computeSnowdownHud(snowdownState));
+        emitProjectedSnowdownHud();
       } else {
         playerGroup.position.set(phys.x, phys.y, phys.z);
         playerGroup.rotation.set(phys.pitch, phys.yaw, phys.roll, 'YXZ');
@@ -1533,8 +1866,14 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
     const keys = new Set<string>();
     let jumpQueuedKb = false;
     let recoverQueuedKb = false;
+    let abilityQueuedKb = false;
     let fireQueuedKb = false;
+    let powerQueuedKb = false;
     let novaQueuedKb = false;
+    let superQueuedKb = false;
+    let dodgeQueuedKb = false;
+    let targetLockQueuedKb = false;
+    let targetCycleQueuedKb = false;
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
@@ -1542,24 +1881,47 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
       keys.add(code);
       if (code === 'Space') jumpQueuedKb = true;
       if (code === 'KeyR') recoverQueuedKb = true;
+      if (code === 'KeyX') abilityQueuedKb = true;
       if (code === 'KeyF') fireQueuedKb = true;
+      if (code === 'KeyG') powerQueuedKb = true;
       if (code === 'KeyQ') novaQueuedKb = true;
+      if (code === 'KeyV') superQueuedKb = true;
+      if (code === 'KeyC') dodgeQueuedKb = true;
+      if (code === 'KeyT') targetCycleQueuedKb = true;
+      if (code === 'Tab' && gameStateRef.current === 'playing' && raceModeRef.current === 'snowdown') {
+        e.preventDefault();
+        targetLockQueuedKb = true;
+      }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
       keys.delete(e.code);
     };
 
+    const onContextMenu = (e: MouseEvent) => {
+      if (gameStateRef.current === 'playing' && raceModeRef.current === 'snowdown') {
+        e.preventDefault();
+        powerQueuedKb = true;
+      }
+    };
+
     const clearKeys = () => {
       keys.clear();
       jumpQueuedKb = false;
       recoverQueuedKb = false;
+      abilityQueuedKb = false;
       fireQueuedKb = false;
+      powerQueuedKb = false;
       novaQueuedKb = false;
+      superQueuedKb = false;
+      dodgeQueuedKb = false;
+      targetLockQueuedKb = false;
+      targetCycleQueuedKb = false;
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    renderer.domElement.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('blur', clearKeys);
     document.addEventListener('visibilitychange', clearKeys);
 
@@ -1596,17 +1958,27 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
       gravity_flip: 'Zero-G Float',
       ice_path: 'Ice Glide',
       warp_portal: 'Warp Jump!',
+      heal_pack: 'Med Pack',
+      energy_cell: 'Energy Cell',
     };
 
     function emitHudSnapshot() {
       const speedKmh = Math.round(Math.hypot(phys.vx, phys.vz) * 3.6);
       const progress = THREE.MathUtils.clamp(phys.distanceDownhill / COURSE_LENGTH, 0, 1);
-      const standings = computeStandings(phys, rideIdRef.current, aiRacers);
+      const playerLabel = settingsRef.current.playerName
+        ? `${settingsRef.current.playerName} (You)`
+        : 'Pip (You)';
+      const standings = computeStandings(phys, rideIdRef.current, aiRacers, playerLabel);
       const playerStanding = standings.find((s) => s.isPlayer);
       const boostLabel = phys.activeBoostType
         ? BOOSTER_LABELS[phys.activeBoostType]
         : '';
       const bossEntry = aiRacers.find((a) => a.profile.isBoss);
+      const bossMeta = bossEntry?.profile.bossId
+        ? getMountainBoss(bossEntry.profile.bossId)
+        : null;
+      const specDef = RIDES[rideIdRef.current]?.specialAbility;
+      const specCooldownSec = specDef?.cooldownSec ?? 10;
 
       onHudUpdateRef.current({
         speedKmh,
@@ -1632,12 +2004,31 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
         boostLabel: phys.manualBoostActive && phys.boostTimer <= 0 ? 'Nitro Burst' : boostLabel,
         boostTimeRemaining: Math.max(0, phys.boostTimer),
         boostEnergyPct: Math.round((phys.boostEnergy / Math.max(1, phys.maxBoostEnergy)) * 100),
+        abilityName: specDef?.shortLabel ?? 'Surge',
+        abilityReadyPct:
+          phys.abilityCooldown <= 0
+            ? 1
+            : THREE.MathUtils.clamp(1 - phys.abilityCooldown / specCooldownSec, 0, 1),
+        abilityActive: phys.abilityTimer > 0,
         magnetActive: phys.magnetTimer > 0,
         lowGravActive: phys.lowGravTimer > 0,
         vehicleLevel: vehicleUpgradeRef.current.evolutionLevel,
         bossActive: Boolean(bossEntry),
         bossName: bossEntry ? bossEntry.profile.name : null,
+        bossTitle: bossMeta ? bossMeta.title : null,
+        bossPhase: bossRuntime ? bossRuntime.phase : null,
+        bossHp: bossRuntime ? bossRuntime.hp : undefined,
+        bossMaxHp: bossRuntime ? bossRuntime.maxHp : undefined,
+        bossArmorBroken: bossRuntime ? bossRuntime.armorBroken : undefined,
+        bossIntroActive: Boolean(
+          bossRuntime && bossRuntime.introTimer > 0 && phys.distanceDownhill < 110,
+        ),
+        bossSignatureAttack: bossMeta ? bossMeta.signatureAttackName : undefined,
         bossGapMeters: computeBossGapMeters(phys, aiRacers),
+        bossAlert: bossRuntime ? bossRuntime.telegraphAlert : '',
+        bossCounterAlert: bossRuntime ? bossRuntime.weaknessCounterAlert : '',
+        bossWeaknessTip: bossMeta ? bossMeta.weaknessHint : '',
+        bossStunned: Boolean(bossRuntime && bossRuntime.vulnerableTimer > 0),
         rivalCallout: calloutTimer > 0 ? calloutBanner : '',
         finished: phys.finished,
         topSpeedKmh: Math.round(phys.topSpeedKmh),
@@ -1678,6 +2069,26 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
       mountainWorldGroup.visible = !isSnowdown;
       snowdownWorldGroup.visible = isSnowdown;
 
+      // Auto-adaptive graphics throttling on slow Android GPUs
+      if (
+        !isSoftwareGl &&
+        mode === 'playing' &&
+        (settingsRef.current.graphicsQuality ?? 'auto') === 'auto' &&
+        autoQualityTier > 0
+      ) {
+        perfAccum += rawDt;
+        perfFrames++;
+        if (perfFrames >= 48) {
+          const avgDt = perfAccum / perfFrames;
+          perfAccum = 0;
+          perfFrames = 0;
+          if (avgDt > 0.029) {
+            autoQualityTier = (autoQualityTier - 1) as 0 | 1 | 2;
+            applyGraphicsTier(autoQualityTier);
+          }
+        }
+      }
+
       const animateVehicleParts = (mesh: THREE.Group, speedMps: number) => {
         mesh.traverse((child) => {
           if (child.userData.spinBlade) {
@@ -1709,17 +2120,39 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
             boostPressed: boostKb || touch.boost,
             jumpPressed: jumpQueuedKb || touch.jumpQueued,
             recoverPressed: recoverQueuedKb || touch.recoverQueued,
+            abilityPressed: abilityQueuedKb || keys.has('KeyX') || Boolean(touch.abilityQueued),
             firePressed: fireQueuedKb || keys.has('KeyF') || Boolean(touch.fireQueued),
+            powerAttackPressed: powerQueuedKb || keys.has('KeyG') || Boolean(touch.powerQueued),
             novaPressed: novaQueuedKb || keys.has('KeyQ') || Boolean(touch.novaQueued),
+            superPressed: superQueuedKb || keys.has('KeyV') || Boolean(touch.superQueued),
+            blockHeld: keys.has('KeyB') || Boolean(touch.blockHeld),
+            dodgePressed: dodgeQueuedKb || keys.has('KeyC') || Boolean(touch.dodgeQueued),
+            targetLockPressed: targetLockQueuedKb || Boolean(touch.targetLockQueued),
+            targetCyclePressed: targetCycleQueuedKb || Boolean(touch.targetCycleQueued),
           };
+          const allowEarlyFinish = Boolean(touch.spectateFinishQueued);
+
           jumpQueuedKb = false;
           recoverQueuedKb = false;
+          abilityQueuedKb = false;
           fireQueuedKb = false;
+          powerQueuedKb = false;
           novaQueuedKb = false;
+          superQueuedKb = false;
+          dodgeQueuedKb = false;
+          targetLockQueuedKb = false;
+          targetCycleQueuedKb = false;
           touch.jumpQueued = false;
           touch.recoverQueued = false;
+          touch.abilityQueued = false;
           touch.fireQueued = false;
+          touch.powerQueued = false;
           touch.novaQueued = false;
+          touch.superQueued = false;
+          touch.dodgeQueued = false;
+          touch.targetLockQueued = false;
+          touch.targetCycleQueued = false;
+          touch.spectateFinishQueued = false;
 
           const sEvents = stepSnowdownMatch(
             snowdownState,
@@ -1727,13 +2160,77 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
             rideIdRef.current,
             vehicleUpgradeRef.current,
             dt,
+            { allowFinishWithoutPlayer: allowEarlyFinish },
           );
           const playerComp =
             snowdownState.combatants.find((c) => c.isPlayer) ?? snowdownState.combatants[0];
 
-          if (sEvents.snowballsFired > 0) {
-            audio.playSnowballFire();
+          // Network sync when inside active WebSocket LAN room
+          if (sharedMultiplayerClient.getRoom()) {
+            netTelemetryAccum += dt;
+            if (netTelemetryAccum >= 0.05) {
+              netTelemetryAccum = 0;
+              sharedMultiplayerClient.sendTelemetry({
+                x: playerComp.x,
+                y: playerComp.y,
+                z: playerComp.z,
+                vx: playerComp.vx,
+                vy: playerComp.vy,
+                vz: playerComp.vz,
+                yaw: playerComp.yaw,
+                pitch: playerComp.pitch,
+                roll: playerComp.roll,
+                grounded: playerComp.grounded,
+                blockActive: playerComp.blockActive,
+                parryWindowActive: playerComp.parryWindowTimer > 0,
+                dodgeActive: playerComp.dodgeTimer > 0,
+                manualBoostActive: playerComp.manualBoostActive,
+                superActive: playerComp.superActiveTimer > 0,
+                seq: netSeq++,
+              });
+            }
+            if (sharedMultiplayerClient.isHost()) {
+              worldSyncAccum += dt;
+              if (worldSyncAccum >= 0.1) {
+                worldSyncAccum = 0;
+                sharedMultiplayerClient.sendWorldSync(buildSnowdownWorldSync(snowdownState));
+              }
+            }
+            for (const act of sEvents.emittedActions) {
+              sharedMultiplayerClient.sendCombatAction(act);
+            }
+            for (const hit of sEvents.emittedHitClaims) {
+              sharedMultiplayerClient.sendHitClaim(hit);
+            }
+            for (const pid of sEvents.emittedPickupClaims) {
+              sharedMultiplayerClient.sendPickupClaim(
+                `p_${netSeq++}_${Date.now()}`,
+                pid,
+              );
+            }
+            for (const bd of sEvents.emittedBarrierDamages) {
+              sharedMultiplayerClient.sendBarrierDamage(
+                `b_${netSeq++}_${Date.now()}`,
+                bd.barrierId,
+                bd.amount,
+              );
+            }
           }
+
+          if (sEvents.snowballsFired > 0) audio.playSnowballFire();
+          if (sEvents.powerAttackFired) audio.playPowerAttack();
+          if (sEvents.specialTriggered) audio.playSpecialAbility();
+          if (sEvents.superTriggered) {
+            audio.playSuperAbility();
+            cameraTrauma = Math.min(1, cameraTrauma + 0.65);
+          }
+          if (sEvents.dodgeTriggered) audio.playDodge();
+          if (sEvents.blockTriggered) audio.playBlockDeflect();
+          if (sEvents.parryCounterTriggered) {
+            audio.playParryCounter();
+            cameraTrauma = Math.min(1, cameraTrauma + 0.35);
+          }
+          if (sEvents.barrierShattered) audio.playIceShatter();
           if (sEvents.novaTriggered) {
             audio.playShockwave();
             cameraTrauma = Math.min(1, cameraTrauma + 0.52);
@@ -1778,8 +2275,10 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
             finishReported = true;
             if (playerComp.alive) audio.playFinishFanfare();
             else audio.playCrash();
-            const snap = computeSnowdownHud(snowdownState);
-            onSnowdownHudUpdateRef.current?.(snap);
+            if (sharedMultiplayerClient.getRoom() && sharedMultiplayerClient.isHost()) {
+              sharedMultiplayerClient.sendMatchFinish(snowdownState.winnerId);
+            }
+            emitProjectedSnowdownHud();
             onSnowdownFinishRef.current?.(computeSnowdownResult(snowdownState));
           }
 
@@ -1790,10 +2289,12 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
             sEvents.enemyHit ||
             sEvents.eliminatedName ||
             sEvents.novaTriggered ||
+            sEvents.superTriggered ||
+            sEvents.parryCounterTriggered ||
             sEvents.pickupType !== null
           ) {
             hudEmitAccum = 0;
-            onSnowdownHudUpdateRef.current?.(computeSnowdownHud(snowdownState));
+            emitProjectedSnowdownHud();
           }
         } else if (mode === 'title') {
           tourClock += dt;
@@ -1810,7 +2311,7 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
           camera.lookAt(0, 2.4, 0);
         }
 
-        // Sync Snowdown Player Visual + KO Topple + Invincible Bubble
+        // Sync Snowdown Player Visual + KO Topple + Invincible/Block/Super Bubble
         const pComp = snowdownState.combatants.find((c) => c.isPlayer) ?? snowdownState.combatants[0];
         squashY = THREE.MathUtils.damp(squashY, 1, 12, dt);
         squashXZ = THREE.MathUtils.damp(squashXZ, 1, 12, dt);
@@ -1822,20 +2323,35 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
           playerGroup.visible = pComp.koAnimTimer > 0.02;
         } else {
           playerGroup.visible = true;
-          const flashBump = pComp.hitFlashTimer > 0 ? 1.09 : 1.0;
+          const flashBump = pComp.hitFlashTimer > 0 ? 1.09 : pComp.dodgeTimer > 0 ? 0.92 : 1.0;
           playerGroup.scale.set(squashXZ * flashBump, squashY * flashBump, squashXZ * flashBump);
           playerGroup.position.set(pComp.x, pComp.y, pComp.z);
           playerGroup.rotation.set(pComp.pitch, pComp.yaw, pComp.roll, 'YXZ');
         }
-        playerShieldBubble.visible = pComp.alive && pComp.invincibleTimer > 0;
-        playerShieldBubble.rotation.y += dt * 1.4;
+        const showPlayerBubble =
+          pComp.alive &&
+          (pComp.invincibleTimer > 0 || pComp.blockActive || pComp.superActiveTimer > 0);
+        playerShieldBubble.visible = showPlayerBubble;
+        if (showPlayerBubble) {
+          if (pComp.superActiveTimer > 0) {
+            playerShieldMat.color.setHex(0xc084fc);
+            playerShieldMat.opacity = 0.28;
+          } else if (pComp.blockActive) {
+            playerShieldMat.color.setHex(pComp.counterWindowTimer > 0 ? 0x34d399 : 0x38bdf8);
+            playerShieldMat.opacity = 0.34;
+          } else {
+            playerShieldMat.color.setHex(0xfacc15);
+            playerShieldMat.opacity = 0.22;
+          }
+          playerShieldBubble.rotation.y += dt * 1.8;
+        }
         animateVehicleParts(activeRideMesh, Math.hypot(pComp.vx, pComp.vz));
 
         const pGroundY = arenaHeightAt(pComp.x, pComp.z);
         contactShadow.position.set(pComp.x, pGroundY + 0.03, pComp.z);
         contactShadow.visible = pComp.alive;
 
-        // Sync Snowdown Rival Visuals + Billboarded HP Bars
+        // Sync Snowdown Rival Visuals + Stealth Opacity + Billboarded HP Bars
         for (const vis of snowdownVisuals) {
           const comp = snowdownState.combatants.find((c) => c.id === vis.id);
           if (!comp) continue;
@@ -1844,8 +2360,12 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
             vis.shadow.visible = false;
             continue;
           }
-          vis.group.visible = true;
-          vis.shadow.visible = comp.alive;
+          const hiddenFarStealth =
+            comp.alive &&
+            comp.stealthActive &&
+            Math.hypot(comp.x - pComp.x, comp.z - pComp.z) > 15;
+          vis.group.visible = !hiddenFarStealth;
+          vis.shadow.visible = comp.alive && !hiddenFarStealth;
           if (!comp.alive) {
             const koFrac = 1 - comp.koAnimTimer / 0.55;
             vis.group.position.set(comp.x, comp.y - koFrac * 0.55, comp.z);
@@ -1862,20 +2382,87 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
             const hpPct = Math.max(0.02, comp.hp / Math.max(1, comp.maxHp));
             vis.hpFill.scale.x = hpPct;
             vis.hpFill.position.x = -(1 - hpPct) * 0.825;
-            vis.shieldBubble.visible = comp.invincibleTimer > 0;
+            const bubbleMat = vis.shieldBubble.material as THREE.MeshBasicMaterial;
+            if (comp.blockActive) {
+              vis.shieldBubble.visible = true;
+              bubbleMat.color.setHex(0x38bdf8);
+            } else if (comp.invincibleTimer > 0) {
+              vis.shieldBubble.visible = true;
+              bubbleMat.color.setHex(0xfacc15);
+            } else {
+              vis.shieldBubble.visible = false;
+            }
           }
           animateVehicleParts(vis.rideMesh, Math.hypot(comp.vx, comp.vz));
           const cGy = arenaHeightAt(comp.x, comp.z);
           vis.shadow.position.set(comp.x, cGy + 0.03, comp.z);
         }
 
-        // Sync Snowballs, Pickups, Storm Wall & Nova Ring
+        // Sync Target Lock 3D Ring
+        if (pComp.alive && pComp.lockedTargetId) {
+          const lockedComp = snowdownState.combatants.find(
+            (c) => c.id === pComp.lockedTargetId && c.alive,
+          );
+          if (lockedComp) {
+            targetLockRing.visible = true;
+            targetLockRing.position.set(lockedComp.x, lockedComp.y + 0.16, lockedComp.z);
+            targetLockRing.rotation.z = now * 0.004;
+          } else {
+            targetLockRing.visible = false;
+          }
+        } else {
+          targetLockRing.visible = false;
+        }
+
+        // Sync Ice Barriers & Cryo Geysers
+        for (const bv of arenaBarrierVisuals) {
+          const bData = snowdownState.iceBarriers.find((b) => b.id === bv.id);
+          if (!bData || bData.destroyed) {
+            bv.group.visible = false;
+          } else {
+            bv.group.visible = true;
+            const frac = 0.55 + 0.45 * (bData.hp / Math.max(1, bData.maxHp));
+            bv.core.scale.set(1, frac, 1);
+          }
+        }
+        for (const hv of arenaHazardVisuals) {
+          const hData = snowdownState.hazards.find((h) => h.id === hv.id);
+          if (!hData) continue;
+          const rMat = hv.ring.material as THREE.MeshBasicMaterial;
+          if (hData.active) {
+            hv.plume.visible = true;
+            hv.plume.rotation.y += dt * 4;
+            rMat.color.setHex(0x38bdf8);
+            rMat.opacity = 0.85;
+          } else if (hData.telegraphing) {
+            hv.plume.visible = false;
+            rMat.color.setHex(0xf59e0b);
+            rMat.opacity = 0.45 + 0.4 * Math.sin(now * 0.02);
+          } else {
+            hv.plume.visible = false;
+            rMat.color.setHex(0x64748b);
+            rMat.opacity = 0.22;
+          }
+        }
+
+        // Sync Frost Bolts / Cryo Lances / Super Orbs, Pickups, Storm Wall & Nova Ring
         for (let i = 0; i < arenaProjMeshes.length; i++) {
           const pm = arenaProjMeshes[i];
           const proj = snowdownState.projectiles[i];
           if (proj && proj.active) {
             pm.visible = true;
             pm.position.set(proj.x, proj.y, proj.z);
+            if (proj.kind === 'cryo_lance') {
+              pm.material = projMatLance;
+              pm.scale.set(1.35, 1.35, 2.25);
+              pm.rotation.y = Math.atan2(proj.vx, proj.vz);
+            } else if (proj.kind === 'super_orb') {
+              pm.material = projMatSuper;
+              pm.scale.setScalar(2.1);
+            } else {
+              pm.material = projMatBolt;
+              pm.scale.setScalar(1.0);
+            }
           } else {
             pm.visible = false;
           }
@@ -1905,17 +2492,22 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
           arenaNovaRing.visible = false;
         }
 
-        // Chase camera inside crater during playing / gameover
+        // Chase camera (or Spectator camera if eliminated while match continues)
+        const camSubject =
+          !pComp.alive && snowdownState.spectatingId
+            ? snowdownState.combatants.find((c) => c.id === snowdownState.spectatingId && c.alive) ?? pComp
+            : pComp;
+
         if (mode === 'playing' || mode === 'gameover') {
-          const fwdX = -Math.sin(pComp.yaw);
-          const fwdZ = -Math.cos(pComp.yaw);
-          const velLen = Math.hypot(pComp.vx, pComp.vz);
-          const chaseDist = 9.2;
-          const chaseHeight = 4.4;
+          const fwdX = -Math.sin(camSubject.yaw);
+          const fwdZ = -Math.cos(camSubject.yaw);
+          const velLen = Math.hypot(camSubject.vx, camSubject.vz);
+          const chaseDist = pComp.alive ? 9.2 : 11.5;
+          const chaseHeight = pComp.alive ? 4.4 : 5.6;
           _camDesired.set(
-            pComp.x - fwdX * chaseDist,
-            pComp.y + chaseHeight,
-            pComp.z - fwdZ * chaseDist,
+            camSubject.x - fwdX * chaseDist,
+            camSubject.y + chaseHeight,
+            camSubject.z - fwdZ * chaseDist,
           );
           const camGroundY = arenaHeightAt(_camDesired.x, _camDesired.z) + 1.15;
           if (_camDesired.y < camGroundY) _camDesired.y = camGroundY;
@@ -1928,19 +2520,19 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
           camera.updateProjectionMatrix();
 
           _camLookTarget.set(
-            pComp.x + fwdX * 8 + (Math.random() - 0.5) * shake * 0.9,
-            pComp.y + 1.1 + (Math.random() - 0.5) * shake * 0.7,
-            pComp.z + fwdZ * 8,
+            camSubject.x + fwdX * 8 + (Math.random() - 0.5) * shake * 0.9,
+            camSubject.y + 1.1 + (Math.random() - 0.5) * shake * 0.7,
+            camSubject.z + fwdZ * 8,
           );
           camera.lookAt(_camLookTarget);
         }
 
-        sunLight.position.set(pComp.x + 50, pComp.y + 84, pComp.z + 36);
-        sunLight.target.position.set(pComp.x, pComp.y, pComp.z);
+        sunLight.position.set(camSubject.x + 50, camSubject.y + 84, camSubject.z + 36);
+        sunLight.target.position.set(camSubject.x, camSubject.y, camSubject.z);
         sunLight.target.updateMatrixWorld();
 
         if (mode !== 'paused') {
-          for (let i = 0; i < PARTICLE_COUNT; i++) {
+          for (let i = 0; i < activeParticleCap; i++) {
             if (pIsSpray[i] === 1) {
               if (pLife[i] > 0) {
                 pLife[i] -= dt;
@@ -1996,28 +2588,112 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
           boostPressed: boostKb || touch.boost,
           jumpPressed: jumpQueuedKb || touch.jumpQueued,
           recoverPressed: recoverQueuedKb || touch.recoverQueued,
+          abilityPressed: abilityQueuedKb || keys.has('KeyX') || Boolean(touch.abilityQueued),
         };
         jumpQueuedKb = false;
         recoverQueuedKb = false;
+        abilityQueuedKb = false;
         fireQueuedKb = false;
+        powerQueuedKb = false;
         novaQueuedKb = false;
+        superQueuedKb = false;
+        dodgeQueuedKb = false;
+        targetLockQueuedKb = false;
+        targetCycleQueuedKb = false;
         touch.jumpQueued = false;
         touch.recoverQueued = false;
+        touch.abilityQueued = false;
 
         const effectiveRide = computeEffectiveRideStats(
           RIDES[rideIdRef.current],
           vehicleUpgradeRef.current,
         );
         const events = stepSledPhysics(phys, input, effectiveRide, dt);
-        stepAiRacers(aiRacers, dt, phys);
+        stepAiRacers(aiRacers, dt, phys, bossRuntime ?? undefined);
+
+        if (bossRuntime) {
+          const bEv = stepBossEncounter(bossRuntime, phys, aiRacers, dt);
+          if (bEv.telegraphStarted || bEv.bossPhase2Triggered) {
+            audio.playBossTelegraph();
+          }
+          if (bEv.hazardHitPlayer) {
+            audio.playCombatHit(true);
+            cameraTrauma = Math.min(1, cameraTrauma + 0.5);
+          }
+          if (bEv.bossWeaknessCountered) {
+            audio.playTrickSuccess();
+          }
+          if (bossRuntime.weaknessCounterAlert && bossRuntime.counterAlertTimer > 0) {
+            triggerCallout(bossRuntime.weaknessCounterAlert, 2.2);
+          }
+
+          // Sync boss hazard 3D visuals
+          const activeIds = new Set(bossRuntime.hazards.map((h) => h.id));
+          for (const [id, vis] of bossHazardVisuals.entries()) {
+            if (!activeIds.has(id)) {
+              bossHazardGroup.remove(vis.group);
+              disposeGroupMeshes(vis.group);
+              bossHazardVisuals.delete(id);
+            }
+          }
+          for (const h of bossRuntime.hazards) {
+            let vis = bossHazardVisuals.get(h.id);
+            if (!vis) {
+              vis = buildBossHazardMesh(h.kind, h.radius);
+              vis.group.position.set(h.x, groundHeightAt(h.x, h.z) + 0.05, h.z);
+              bossHazardGroup.add(vis.group);
+              bossHazardVisuals.set(h.id, vis);
+            }
+            const rMat = vis.ring.material as THREE.MeshBasicMaterial;
+            if (h.telegraphTimer > 0) {
+              vis.core.visible = false;
+              rMat.opacity = 0.45 + 0.45 * Math.sin(now * 0.024);
+            } else {
+              vis.core.visible = true;
+              vis.core.rotation.y += dt * 5;
+              rMat.opacity = 0.88;
+            }
+          }
+        }
+
         const bumpIntensity = resolveRacerCollisions(phys, aiRacers);
+
+        if (raceModeRef.current === 'pack' && sharedMultiplayerClient.getRoom()) {
+          netTelemetryAccum += dt;
+          if (netTelemetryAccum >= 0.05) {
+            netTelemetryAccum = 0;
+            sharedMultiplayerClient.sendTelemetry({
+              x: phys.x,
+              y: phys.y,
+              z: phys.z,
+              vx: phys.vx,
+              vy: phys.vy,
+              vz: phys.vz,
+              yaw: phys.yaw,
+              pitch: phys.pitch,
+              roll: phys.roll,
+              grounded: phys.grounded,
+              blockActive: false,
+              dodgeActive: false,
+              manualBoostActive: phys.manualBoostActive || phys.boostTimer > 0,
+              superActive: phys.overdriveTimer > 0,
+              progress: THREE.MathUtils.clamp(phys.distanceDownhill / COURSE_LENGTH, 0, 1),
+              finished: phys.finished,
+              elapsedTime: phys.elapsedTime,
+              seq: netSeq++,
+            });
+          }
+        }
 
         if (calloutTimer > 0) {
           calloutTimer = Math.max(0, calloutTimer - dt);
         }
 
         // Detect lead overtakes for Rival Callout banner
-        const liveStandings = computeStandings(phys, rideIdRef.current, aiRacers);
+        const playerLabel = settingsRef.current.playerName
+          ? `${settingsRef.current.playerName} (You)`
+          : 'Pip (You)';
+        const liveStandings = computeStandings(phys, rideIdRef.current, aiRacers, playerLabel);
         const currLeader = liveStandings[0];
         if (currLeader && currLeader.id !== prevLeaderId) {
           if (currLeader.isPlayer && prevLeaderId !== 'player') {
@@ -2029,6 +2705,14 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
             }
           }
           prevLeaderId = currLeader.id;
+        }
+
+        if (events.abilityTriggered) {
+          audio.playSpecialAbility();
+          squashY = 0.85;
+          squashXZ = 1.15;
+          cameraTrauma = Math.min(1, cameraTrauma + 0.34);
+          spawnSpray(phys.x, phys.y + 0.35, phys.z, phys.vx, phys.vz, 20);
         }
 
         if (bumpIntensity > 0.12) {
@@ -2159,10 +2843,38 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
         if (events.finished && !finishReported) {
           finishReported = true;
           audio.playFinishFanfare();
+          if (raceModeRef.current === 'pack' && sharedMultiplayerClient.getRoom()) {
+            sharedMultiplayerClient.sendTelemetry({
+              x: phys.x,
+              y: phys.y,
+              z: phys.z,
+              vx: phys.vx,
+              vy: phys.vy,
+              vz: phys.vz,
+              yaw: phys.yaw,
+              pitch: phys.pitch,
+              roll: phys.roll,
+              grounded: phys.grounded,
+              blockActive: false,
+              dodgeActive: false,
+              manualBoostActive: false,
+              superActive: false,
+              progress: 1,
+              finished: true,
+              elapsedTime: phys.elapsedTime,
+              seq: netSeq++,
+            });
+            if (sharedMultiplayerClient.isHost()) {
+              sharedMultiplayerClient.sendMatchFinish('player');
+            }
+          }
           const prevBest = bestTimeRef.current;
           const isNewBest = prevBest === null || phys.elapsedTime < prevBest;
           const newBest = isNewBest ? phys.elapsedTime : prevBest;
-          const standings = computeStandings(phys, rideIdRef.current, aiRacers);
+          const playerLabel = settingsRef.current.playerName
+            ? `${settingsRef.current.playerName} (You)`
+            : 'Pip (You)';
+          const standings = computeStandings(phys, rideIdRef.current, aiRacers, playerLabel);
           const playerStanding = standings.find((s) => s.isPlayer);
           const place = playerStanding ? playerStanding.place : 1;
           const placeBonus = place === 1 ? 60 : place === 2 ? 35 : place === 3 ? 20 : 0;
@@ -2187,6 +2899,8 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
             bossId: bossMeta ? bossMeta.id : null,
             bossName: bossMeta ? bossMeta.name : null,
             bossDefeated,
+            bossArmorBroken: Boolean(bossRuntime?.armorBroken),
+            bossWeaknessHint: bossMeta ? bossMeta.weaknessHint : null,
             clearTime: phys.elapsedTime,
             bestTime: newBest,
             isNewBest,
@@ -2325,10 +3039,16 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
         const chaseDist = phys.ragdollTimer > 0 ? 9.4 : 7.4 + airCamLift * 0.55;
         const chaseHeight = phys.ragdollTimer > 0 ? 4.4 : 3.45 + airCamLift;
 
+        const introBlend =
+          bossRuntime && bossRuntime.introTimer > 0 && phys.distanceDownhill < 100
+            ? Math.min(1, bossRuntime.introTimer / 1.8)
+            : 0;
+        const bossEntry = introBlend > 0 ? aiRacers.find((a) => a.profile.isBoss) : undefined;
+
         _camDesired.set(
-          phys.x - trackDirX * chaseDist,
-          phys.y + chaseHeight,
-          phys.z - trackDirZ * chaseDist,
+          phys.x - trackDirX * chaseDist + introBlend * 5.2,
+          phys.y + chaseHeight + introBlend * 1.1,
+          phys.z - trackDirZ * chaseDist + introBlend * 1.4,
         );
 
         // Clamp camera above local terrain so it never clips under snow
@@ -2355,10 +3075,20 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
         cameraTrauma = Math.max(0, cameraTrauma - dt * 1.9);
         const shake = settingsRef.current.cameraShake ? cameraTrauma * cameraTrauma : 0;
 
+        const lookFocusX = bossEntry
+          ? THREE.MathUtils.lerp(phys.x + trackDirX * 7, (phys.x + bossEntry.physics.x) * 0.5, introBlend * 0.7)
+          : phys.x + trackDirX * 7;
+        const lookFocusY = bossEntry
+          ? THREE.MathUtils.lerp(phys.y + 1.05, Math.max(phys.y, bossEntry.physics.y) + 1.35, introBlend * 0.7)
+          : phys.y + 1.05;
+        const lookFocusZ = bossEntry
+          ? THREE.MathUtils.lerp(phys.z + trackDirZ * 7, (phys.z + bossEntry.physics.z) * 0.5 - 3, introBlend * 0.7)
+          : phys.z + trackDirZ * 7;
+
         _camLookTarget.set(
-          phys.x + trackDirX * 7 + (Math.random() - 0.5) * shake * 0.9,
-          phys.y + 1.05 + (Math.random() - 0.5) * shake * 0.7,
-          phys.z + trackDirZ * 7,
+          lookFocusX + (Math.random() - 0.5) * shake * 0.9,
+          lookFocusY + (Math.random() - 0.5) * shake * 0.7,
+          lookFocusZ,
         );
         camera.lookAt(_camLookTarget);
       }
@@ -2383,7 +3113,7 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
 
       // Step Snow & Spray Particles (only animate actively when playing/title)
       if (mode !== 'paused') {
-        for (let i = 0; i < PARTICLE_COUNT; i++) {
+        for (let i = 0; i < activeParticleCap; i++) {
           if (pIsSpray[i] === 1) {
             if (pLife[i] > 0) {
               pLife[i] -= dt;
@@ -2440,10 +3170,12 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
 
     return () => {
       disposed = true;
+      unsubscribeNet();
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      renderer.domElement.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('blur', clearKeys);
       document.removeEventListener('visibilitychange', clearKeys);
       window.removeEventListener('resize', onResize);

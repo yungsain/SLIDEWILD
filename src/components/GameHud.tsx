@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Award,
   Check,
@@ -7,14 +7,20 @@ import {
   Code2,
   Coins,
   Cpu,
+  Crosshair,
   Crown,
+  Eye,
   Flame,
   Heart,
   Lock,
+  Maximize2,
+  Minimize2,
   Pause,
   RotateCcw,
   Shield,
   Skull,
+  Smartphone,
+  Sparkles,
   Swords,
   Trophy,
   Volume2,
@@ -40,6 +46,7 @@ import {
   EvolutionLevel,
   GameSettings,
   GameState,
+  GraphicsQuality,
   HudSnapshot,
   RaceMode,
   RideId,
@@ -48,7 +55,9 @@ import {
   SnowdownCareerStats,
   SnowdownHudSnapshot,
   SnowdownMatchResult,
+  TouchLayoutMode,
 } from '../game/types';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface GameHudProps {
   gameState: GameState;
@@ -157,6 +166,30 @@ export const GameHud: React.FC<GameHudProps> = ({
   const rideList = Object.values(RIDES);
   const outfitList = Object.values(RIDER_OUTFITS);
   const wallet = { totalCoins, energyCores, legendTokens };
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', syncFs);
+    return () => document.removeEventListener('fullscreenchange', syncFs);
+  }, []);
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.();
+    } else {
+      void document.documentElement.requestFullscreen?.().catch(() => {
+        // Ignore browser gesture restriction
+      });
+    }
+  };
+
+  const touchScale = settings.touchScale ?? 1.0;
+  const touchOpacity = settings.touchOpacity ?? 0.9;
+  const touchLayout: TouchLayoutMode = settings.touchLayout ?? 'standard';
+  const leftHanded = touchLayout === 'left_handed';
+  const compactTouch = touchLayout === 'compact';
+
   const formatRideUnlock = (r: (typeof rideList)[number]) => {
     const parts = [`${r.unlockCost}`];
     if (r.unlockCoreCost) parts.push(`${r.unlockCoreCost}C`);
@@ -254,6 +287,16 @@ export const GameHud: React.FC<GameHudProps> = ({
                   <Trophy className="w-3.5 h-3.5" />
                   {bossTrophies.length}/5 Bosses
                 </span>
+                <PWAInstallButton compact />
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                  aria-label="Toggle Fullscreen"
+                  className="p-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-800"
+                >
+                  {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                </button>
               </div>
             </div>
 
@@ -313,6 +356,35 @@ export const GameHud: React.FC<GameHudProps> = ({
                   </button>
                 </div>
               </div>
+
+              {raceMode === 'pack' && (
+                <div
+                  data-testid="pack-title-card"
+                  className="rounded-xl bg-sky-950/40 border border-sky-500/45 p-2.5 flex items-center justify-between gap-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-sky-200 flex items-center gap-1.5">
+                      <Wifi className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                      MOUNTAIN PACK · DOWNHILL RACE
+                    </div>
+                    <div className="text-[10px] text-slate-300 mt-0.5 truncate">
+                      Solo AI Pack or Local Wi-Fi Race ({snowdownStats.lobbySettings.maxPlayers} Max Riders)
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="open-pack-lobby"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenSnowdownLobby();
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[11px] shrink-0 shadow"
+                  >
+                    <Wifi className="w-3.5 h-3.5" />
+                    Wi-Fi Lobby
+                  </button>
+                </div>
+              )}
 
               {raceMode === 'snowdown' && (
                 <div
@@ -602,8 +674,8 @@ export const GameHud: React.FC<GameHudProps> = ({
           {/* Flat borderless bottom control hint */}
           <div className="text-[11px] sm:text-xs font-medium text-slate-950/85 bg-white/80 px-3 py-1.5 rounded-lg w-fit">
             {raceMode === 'snowdown'
-              ? 'W / S Drive & Reverse · A / D Steer · F Frost Bolt · Q Shockwave Nova · Shift Nitro Ram · Space Jump · P Pause'
-              : 'W / ↑ Tuck · S / ↓ Brake · Shift / E Nitro · A / D Carve · Space Jump & Flip · R Recover · P Pause'}
+              ? 'W/S Drive · A/D Steer · F Bolt · G/RMB Cryo Lance · Q Nova · X Special · V Super · B Block · C Dodge · Tab Lock'
+              : 'W/↑ Tuck · S/↓ Brake · Shift/E Nitro · X Vehicle Special · A/D Carve · Space Jump & Flip · R Recover · P Pause'}
           </div>
 
           {/* MOUNTAIN CHALLENGES MODAL */}
@@ -679,10 +751,56 @@ export const GameHud: React.FC<GameHudProps> = ({
             <div className="fixed inset-0 border-4 border-rose-500/80 pointer-events-none z-10 animate-pulse" />
           )}
 
+          {/* Projected World-Space Damage Popups & Target Lock Reticle */}
+          <div className="fixed inset-0 pointer-events-none overflow-hidden z-10">
+            {snowdownHud.lockedTarget && snowdownHud.lockedTarget.onScreen && (
+              <div
+                style={{
+                  left: `${snowdownHud.lockedTarget.screenX}%`,
+                  top: `${snowdownHud.lockedTarget.screenY}%`,
+                }}
+                className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
+              >
+                <div
+                  className={`w-10 h-10 rounded-full border-2 flex items-center justify-center ${
+                    snowdownHud.lockedTarget.occluded
+                      ? 'border-amber-400/75 border-dashed'
+                      : 'border-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.75)]'
+                  }`}
+                >
+                  <Crosshair className="w-4 h-4 text-rose-300" />
+                </div>
+                <div className="mt-0.5 px-1.5 py-0.5 rounded bg-slate-950/85 text-[9px] font-bold text-white whitespace-nowrap">
+                  {snowdownHud.lockedTarget.name} · {snowdownHud.lockedTarget.distanceMeters}m
+                </div>
+              </div>
+            )}
+
+            {snowdownHud.damagePopups.map((dp) => (
+              <div
+                key={dp.id}
+                style={{
+                  left: `${dp.screenX}%`,
+                  top: `${dp.screenY}%`,
+                }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 font-mono-tabular font-black hud-text-stroke ${
+                  dp.isHeal
+                    ? 'text-emerald-300 text-sm'
+                    : dp.isCritOrCounter
+                      ? 'text-amber-300 text-base sm:text-lg'
+                      : 'text-rose-300 text-xs sm:text-sm'
+                }`}
+              >
+                {dp.isHeal ? `+${dp.amount}` : `-${dp.amount}`}
+                {dp.label ? ` ${dp.label}` : ''}
+              </div>
+            ))}
+          </div>
+
           {/* Top Perimeter Combat Clusters */}
-          <div className="relative flex items-start justify-between p-3 sm:p-4 md:p-6 gap-2 sm:gap-4">
-            {/* Top-Left: Hull HP, Shield, Speed & Active Buff */}
-            <div className="bg-slate-950/88 border border-slate-700/75 rounded-xl px-3 py-2 sm:px-4 sm:py-3 text-white shadow-lg min-w-[144px] max-w-[172px] sm:min-w-[220px] sm:max-w-[270px]">
+          <div className="relative flex items-start justify-between p-3 sm:p-4 md:p-6 gap-2 sm:gap-4 z-20">
+            {/* Top-Left: Hull HP, Shield, Block Stamina, Super Charge, Speed & Buff */}
+            <div className="bg-slate-950/88 border border-slate-700/75 rounded-xl px-3 py-2 sm:px-4 sm:py-3 text-white shadow-lg min-w-[152px] max-w-[184px] sm:min-w-[230px] sm:max-w-[280px]">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold text-rose-300 flex items-center gap-1">
                   <Heart className="w-3.5 h-3.5 text-rose-400" />
@@ -729,21 +847,63 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </div>
               )}
 
-              <div className="mt-2 flex items-center justify-between text-[10px] sm:text-[11px] font-mono-tabular text-slate-300">
+              {/* Super Overdrive Meter */}
+              <div className="mt-1.5">
+                <div className="flex justify-between text-[10px] text-purple-300 font-mono-tabular">
+                  <span className="flex items-center gap-1">
+                    <Sparkles className="w-3 h-3" /> Super [V]
+                  </span>
+                  <span data-testid="snowdown-super-pct">{snowdownHud.superCharge}%</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden mt-0.5">
+                  <div
+                    className={`h-full transition-transform duration-100 origin-left ${
+                      snowdownHud.superCharge >= 100 ? 'bg-fuchsia-400' : 'bg-purple-500'
+                    }`}
+                    style={{
+                      transform: `scaleX(${Math.max(
+                        0,
+                        Math.min(1, snowdownHud.superCharge / 100),
+                      )})`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-1.5 flex items-center justify-between text-[10px] sm:text-[11px] font-mono-tabular text-slate-300">
                 <span>{snowdownHud.speedKmh} km/h</span>
                 <span className="text-cyan-300">Nitro {snowdownHud.boostEnergyPct}%</span>
               </div>
 
-              {snowdownHud.activeBuffLabel && (
-                <div className="mt-1.5 px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[10px] font-bold text-amber-200 text-center">
-                  {snowdownHud.activeBuffLabel}
+              {(snowdownHud.blockActive || snowdownHud.counterReady || snowdownHud.stealthActive || snowdownHud.activeBuffLabel) && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {snowdownHud.counterReady && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400 text-[10px] font-extrabold text-emerald-200">
+                      PARRY READY!
+                    </span>
+                  )}
+                  {snowdownHud.blockActive && (
+                    <span className="px-1.5 py-0.5 rounded bg-sky-500/25 border border-sky-400 text-[10px] font-bold text-sky-200">
+                      Guard {snowdownHud.blockEnergyPct}%
+                    </span>
+                  )}
+                  {snowdownHud.stealthActive && (
+                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/25 border border-cyan-300 text-[10px] font-bold text-cyan-200">
+                      Stealth
+                    </span>
+                  )}
+                  {snowdownHud.activeBuffLabel && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[10px] font-bold text-amber-200">
+                      {snowdownHud.activeBuffLabel}
+                    </span>
+                  )}
                 </div>
               )}
             </div>
 
-            {/* Top-Center: Survivors Counter, Blizzard Ring & Kill Feed */}
-            <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-[122px] sm:top-4 flex flex-col items-center gap-1.5 max-w-[92vw]">
-              <div className="bg-slate-950/90 border border-rose-500/50 rounded-xl px-3.5 py-1.5 shadow-lg flex items-center gap-3 text-xs font-bold text-white whitespace-nowrap">
+            {/* Top-Center: Survivors Counter, Blizzard Ring, Target Info & Kill Feed */}
+            <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-[146px] sm:top-4 flex flex-col items-center gap-1.5 max-w-[92vw]">
+              <div className="bg-slate-950/90 border border-rose-500/50 rounded-xl px-3.5 py-1.5 shadow-lg flex items-center gap-2.5 text-xs font-bold text-white whitespace-nowrap">
                 <span data-testid="snowdown-alive" className="text-rose-300 font-display text-sm font-black">
                   ALIVE {snowdownHud.aliveCount}/{snowdownHud.totalCombatants}
                 </span>
@@ -751,7 +911,31 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <span className="font-mono-tabular text-sky-300">
                   Ring {snowdownHud.stormRadius}m (P{snowdownHud.stormPhase})
                 </span>
+                {snowdownHud.livePlayerCount > 1 && (
+                  <>
+                    <span className="text-slate-500">·</span>
+                    <span className="text-emerald-300 font-mono-tabular">
+                      {snowdownHud.livePlayerCount} Live
+                    </span>
+                  </>
+                )}
               </div>
+
+              {snowdownHud.lockedTarget && (
+                <div className="bg-slate-950/90 border border-rose-400/60 px-3 py-1 rounded-lg text-[11px] font-bold text-white flex items-center gap-2 whitespace-nowrap">
+                  <Crosshair className="w-3 h-3 text-rose-400" />
+                  <span>{snowdownHud.lockedTarget.name}</span>
+                  <span className="font-mono-tabular text-rose-300">
+                    {snowdownHud.lockedTarget.hp}/{snowdownHud.lockedTarget.maxHp}
+                  </span>
+                  <span className="font-mono-tabular text-slate-400">
+                    {snowdownHud.lockedTarget.distanceMeters}m
+                  </span>
+                  {snowdownHud.lockedTarget.occluded && (
+                    <span className="text-[10px] text-amber-300">[COVER]</span>
+                  )}
+                </div>
+              )}
 
               {snowdownHud.outsideStorm && (
                 <div className="px-3 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold tracking-wide shadow">
@@ -789,6 +973,18 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 pointer-events-auto">
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    toggleFullscreen();
+                  }}
+                  aria-label="Toggle Fullscreen"
+                  className="flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-slate-950/88 hover:bg-slate-900 border border-slate-700/70 text-slate-100 shrink-0"
+                >
+                  {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                </button>
                 <button
                   type="button"
                   tabIndex={-1}
@@ -841,84 +1037,259 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           </div>
 
-          {/* Bottom Combat Controls (Desktop Bar or Mobile Two-Thumb Combat Controls) */}
+          {/* Spectator Mode Banner when Player Eliminated while Match Continues */}
+          {snowdownHud.canSpectate && (
+            <div className="mx-auto pointer-events-auto bg-slate-950/92 border border-rose-400/60 rounded-2xl px-4 py-3 shadow-2xl flex flex-wrap items-center justify-center gap-3 z-20">
+              <div className="flex items-center gap-2 text-xs font-bold text-white">
+                <Eye className="w-4 h-4 text-sky-400" />
+                <span>
+                  Eliminated · Spectating{' '}
+                  <strong className="text-amber-300">
+                    {snowdownHud.spectatingName || 'Arena'}
+                  </strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  touchControlsRef.current.targetCycleQueued = true;
+                }}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-sky-200 border border-slate-600"
+              >
+                Next Rider [T]
+              </button>
+              <button
+                type="button"
+                data-testid="snowdown-spectate-finish"
+                onClick={() => {
+                  touchControlsRef.current.spectateFinishQueued = true;
+                }}
+                className="px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-xs font-extrabold text-white"
+              >
+                View Match Results
+              </button>
+            </div>
+          )}
+
+          {/* Bottom Combat Controls (Desktop Bar or Mobile Customizable Touch Controls) */}
           {!showTouchControls ? (
-            <div className="flex items-center justify-center pb-4 px-4 pointer-events-none">
-              <div className="flex items-center gap-2.5 bg-slate-950/90 border border-slate-700/80 rounded-2xl px-4 py-2 shadow-xl text-xs font-bold text-white">
+            <div className="flex items-center justify-center pb-4 px-4 pointer-events-none z-20">
+              <div className="flex flex-wrap items-center justify-center gap-2 bg-slate-950/92 border border-slate-700/80 rounded-2xl px-4 py-2 shadow-xl text-[11px] font-bold text-white">
                 <span className={snowdownHud.fireCooldownPct <= 0.05 ? 'text-sky-300' : 'text-slate-400'}>
-                  [F] Frost Bolt {snowdownHud.fireCooldownPct <= 0.05 ? 'READY' : 'RELOAD'}
+                  [F] Bolt
+                </span>
+                <span className="text-slate-600">·</span>
+                <span className={snowdownHud.powerCooldownPct <= 0.05 ? 'text-cyan-300' : 'text-slate-400'}>
+                  [G] Lance {snowdownHud.powerCooldownPct <= 0.05 ? 'RDY' : `${Math.round((1 - snowdownHud.powerCooldownPct) * 100)}%`}
                 </span>
                 <span className="text-slate-600">·</span>
                 <span className={snowdownHud.novaCooldownPct <= 0.05 ? 'text-amber-300' : 'text-slate-400'}>
-                  [Q] Shockwave Nova {snowdownHud.novaCooldownPct <= 0.05 ? 'READY' : `${Math.round((1 - snowdownHud.novaCooldownPct) * 100)}%`}
+                  [Q] Nova {snowdownHud.novaCooldownPct <= 0.05 ? 'RDY' : `${Math.round((1 - snowdownHud.novaCooldownPct) * 100)}%`}
                 </span>
                 <span className="text-slate-600">·</span>
-                <span className="text-rose-300">[Shift] Nitro Ram</span>
+                <span className={snowdownHud.specialCooldownPct <= 0.05 ? 'text-emerald-300' : 'text-slate-400'}>
+                  [X] {snowdownHud.specialAbilityName}
+                </span>
                 <span className="text-slate-600">·</span>
-                <span className="text-slate-300">[Space] Jump</span>
+                <span className={snowdownHud.superCharge >= 100 ? 'text-fuchsia-300' : 'text-slate-400'}>
+                  [V] Super {snowdownHud.superCharge}%
+                </span>
+                <span className="text-slate-600">·</span>
+                <span className={snowdownHud.blockActive ? 'text-sky-300' : 'text-slate-300'}>
+                  [B] Block
+                </span>
+                <span className="text-slate-600">·</span>
+                <span className={snowdownHud.dodgeCooldownPct <= 0.05 ? 'text-teal-300' : 'text-slate-400'}>
+                  [C] Dodge
+                </span>
+                <span className="text-slate-600">·</span>
+                <span className="text-rose-300">[Tab] Lock</span>
               </div>
             </div>
           ) : (
-            <div className="flex items-end justify-between p-3 sm:p-4 pointer-events-none">
-              <div className="flex items-center gap-2.5 pointer-events-auto">
-                <button
-                  type="button"
-                  aria-label="Steer Left"
-                  onPointerDown={() => {
-                    touchControlsRef.current.steer = -1;
-                    touchControlsRef.current.tuck = true;
-                  }}
-                  onPointerUp={() => {
-                    touchControlsRef.current.steer = 0;
-                    touchControlsRef.current.tuck = false;
-                  }}
-                  onPointerLeave={() => {
-                    touchControlsRef.current.steer = 0;
-                    touchControlsRef.current.tuck = false;
-                  }}
-                  className="w-14 h-14 rounded-2xl bg-slate-950/85 active:bg-amber-500 active:text-slate-950 border border-slate-600/80 text-white flex items-center justify-center shadow-lg"
-                >
-                  <ChevronLeft className="w-7 h-7" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Steer Right"
-                  onPointerDown={() => {
-                    touchControlsRef.current.steer = 1;
-                    touchControlsRef.current.tuck = true;
-                  }}
-                  onPointerUp={() => {
-                    touchControlsRef.current.steer = 0;
-                    touchControlsRef.current.tuck = false;
-                  }}
-                  onPointerLeave={() => {
-                    touchControlsRef.current.steer = 0;
-                    touchControlsRef.current.tuck = false;
-                  }}
-                  className="w-14 h-14 rounded-2xl bg-slate-950/85 active:bg-amber-500 active:text-slate-950 border border-slate-600/80 text-white flex items-center justify-center shadow-lg"
-                >
-                  <ChevronRight className="w-7 h-7" />
-                </button>
+            <div
+              style={{ opacity: touchOpacity }}
+              className={`flex items-end justify-between p-2 sm:p-4 pointer-events-none z-20 ${
+                leftHanded ? 'flex-row-reverse' : ''
+              }`}
+            >
+              <div
+                style={{
+                  transform: `scale(${touchScale})`,
+                  transformOrigin: leftHanded ? 'bottom right' : 'bottom left',
+                }}
+                className="flex flex-col gap-1.5 pointer-events-auto"
+              >
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="touch-dodge"
+                    onPointerDown={() => {
+                      touchControlsRef.current.dodgeQueued = true;
+                    }}
+                    className={`px-1.5 sm:px-2 h-8 sm:h-9 rounded-xl border text-[10px] sm:text-[11px] font-bold shadow ${
+                      snowdownHud.dodgeCooldownPct <= 0.05
+                        ? 'bg-teal-500/90 text-slate-950 border-teal-200'
+                        : 'bg-slate-950/85 text-slate-400 border-slate-700'
+                    }`}
+                  >
+                    Dodge
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="touch-block"
+                    onPointerDown={() => {
+                      touchControlsRef.current.blockHeld = true;
+                    }}
+                    onPointerUp={() => {
+                      touchControlsRef.current.blockHeld = false;
+                    }}
+                    onPointerLeave={() => {
+                      touchControlsRef.current.blockHeld = false;
+                    }}
+                    className={`px-1.5 sm:px-2 h-8 sm:h-9 rounded-xl border text-[10px] sm:text-[11px] font-bold shadow ${
+                      snowdownHud.blockActive
+                        ? 'bg-sky-400 text-slate-950 border-sky-200'
+                        : 'bg-slate-950/85 text-sky-200 border-slate-700'
+                    }`}
+                  >
+                    Block
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="touch-lock-target"
+                    onPointerDown={() => {
+                      touchControlsRef.current.targetLockQueued = true;
+                    }}
+                    className={`px-1.5 sm:px-2 h-8 sm:h-9 rounded-xl border text-[10px] sm:text-[11px] font-bold shadow flex items-center gap-0.5 ${
+                      snowdownHud.lockedTarget
+                        ? 'bg-rose-500 text-white border-rose-300'
+                        : 'bg-slate-950/85 text-rose-300 border-slate-600/80'
+                    }`}
+                  >
+                    <Crosshair className="w-3 h-3" /> Lock
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="touch-cycle-target"
+                    onPointerDown={() => {
+                      touchControlsRef.current.targetCycleQueued = true;
+                    }}
+                    className="px-1.5 sm:px-2 h-8 sm:h-9 rounded-xl bg-slate-950/85 active:bg-amber-500 active:text-slate-950 border border-slate-600/80 text-amber-300 text-[10px] sm:text-[11px] font-bold shadow"
+                  >
+                    Next
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label="Steer Left"
+                    onPointerDown={() => {
+                      touchControlsRef.current.steer = -1;
+                      touchControlsRef.current.tuck = true;
+                    }}
+                    onPointerUp={() => {
+                      touchControlsRef.current.steer = 0;
+                      touchControlsRef.current.tuck = false;
+                    }}
+                    onPointerLeave={() => {
+                      touchControlsRef.current.steer = 0;
+                      touchControlsRef.current.tuck = false;
+                    }}
+                    className={`${compactTouch ? 'w-11 h-11 sm:w-12 sm:h-12' : 'w-12 h-12 sm:w-14 sm:h-14'} rounded-2xl bg-slate-950/85 active:bg-amber-500 active:text-slate-950 border border-slate-600/80 text-white flex items-center justify-center shadow-lg`}
+                  >
+                    <ChevronLeft className="w-6 h-6 sm:w-7 sm:h-7" />
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label="Steer Right"
+                    onPointerDown={() => {
+                      touchControlsRef.current.steer = 1;
+                      touchControlsRef.current.tuck = true;
+                    }}
+                    onPointerUp={() => {
+                      touchControlsRef.current.steer = 0;
+                      touchControlsRef.current.tuck = false;
+                    }}
+                    onPointerLeave={() => {
+                      touchControlsRef.current.steer = 0;
+                      touchControlsRef.current.tuck = false;
+                    }}
+                    className={`${compactTouch ? 'w-11 h-11 sm:w-12 sm:h-12' : 'w-12 h-12 sm:w-14 sm:h-14'} rounded-2xl bg-slate-950/85 active:bg-amber-500 active:text-slate-950 border border-slate-600/80 text-white flex items-center justify-center shadow-lg`}
+                  >
+                    <ChevronRight className="w-6 h-6 sm:w-7 sm:h-7" />
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="touch-snowdown-jump"
+                    onPointerDown={() => {
+                      touchControlsRef.current.jumpQueued = true;
+                    }}
+                    className={`${compactTouch ? 'px-2.5 h-11 sm:h-12' : 'px-3 h-12 sm:h-14'} rounded-2xl bg-amber-500 active:bg-amber-400 border border-amber-300 text-slate-950 text-[11px] font-extrabold shadow-lg`}
+                  >
+                    Jump
+                  </button>
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-1.5 pointer-events-auto">
+              <div
+                style={{
+                  transform: `scale(${touchScale})`,
+                  transformOrigin: leftHanded ? 'bottom left' : 'bottom right',
+                }}
+                className="grid grid-cols-3 gap-1.5 pointer-events-auto"
+              >
                 <button
                   type="button"
                   onPointerDown={() => {
-                    touchControlsRef.current.tuck = true;
+                    touchControlsRef.current.abilityQueued = true;
                   }}
-                  onPointerUp={() => {
-                    touchControlsRef.current.tuck = false;
-                  }}
-                  onPointerLeave={() => {
-                    touchControlsRef.current.tuck = false;
-                  }}
-                  className="w-16 h-11 rounded-xl bg-slate-950/85 active:bg-emerald-500 border border-slate-600/80 text-white text-xs font-bold shadow-lg"
+                  className={`h-10 px-2 rounded-xl border text-[11px] font-extrabold shadow-lg truncate ${
+                    snowdownHud.specialCooldownPct <= 0.05
+                      ? 'bg-emerald-400 text-slate-950 border-emerald-200'
+                      : 'bg-slate-950/85 text-slate-400 border-slate-700'
+                  }`}
                 >
-                  Drive
+                  {snowdownHud.specialAbilityName}
                 </button>
                 <button
                   type="button"
+                  onPointerDown={() => {
+                    touchControlsRef.current.powerQueued = true;
+                  }}
+                  className={`h-10 px-2 rounded-xl border text-[11px] font-extrabold shadow-lg ${
+                    snowdownHud.powerCooldownPct <= 0.05
+                      ? 'bg-cyan-400 text-slate-950 border-cyan-200'
+                      : 'bg-slate-950/85 text-slate-400 border-slate-700'
+                  }`}
+                >
+                  Lance
+                </button>
+                <button
+                  type="button"
+                  onPointerDown={() => {
+                    touchControlsRef.current.superQueued = true;
+                  }}
+                  className={`h-10 px-2 rounded-xl border text-[11px] font-black shadow-lg ${
+                    snowdownHud.superCharge >= 100
+                      ? 'bg-fuchsia-500 text-white border-fuchsia-200 animate-pulse'
+                      : 'bg-slate-950/85 text-slate-500 border-slate-800'
+                  }`}
+                >
+                  Super
+                </button>
+
+                <button
+                  type="button"
+                  tabIndex={-1}
                   onPointerDown={() => {
                     touchControlsRef.current.boost = true;
                     touchControlsRef.current.tuck = true;
@@ -931,16 +1302,16 @@ export const GameHud: React.FC<GameHudProps> = ({
                     touchControlsRef.current.boost = false;
                     touchControlsRef.current.tuck = false;
                   }}
-                  className="w-16 h-11 rounded-xl bg-rose-500 active:bg-rose-400 border border-rose-300 text-white text-xs font-extrabold shadow-lg flex items-center justify-center gap-1"
+                  className="h-11 px-1.5 sm:px-2 rounded-xl bg-rose-500 active:bg-rose-400 border border-rose-300 text-white text-[11px] sm:text-xs font-extrabold shadow-lg flex items-center justify-center gap-0.5 whitespace-nowrap"
                 >
-                  <Flame className="w-3.5 h-3.5" /> Ram
+                  <Flame className="w-3.5 h-3.5 shrink-0" /> Ram
                 </button>
                 <button
                   type="button"
                   onPointerDown={() => {
                     touchControlsRef.current.novaQueued = true;
                   }}
-                  className="w-16 h-12 rounded-xl bg-amber-500 active:bg-amber-400 border border-amber-300 text-slate-950 text-xs font-extrabold shadow-lg flex items-center justify-center gap-1"
+                  className="h-11 px-2 rounded-xl bg-amber-500 active:bg-amber-400 border border-amber-300 text-slate-950 text-xs font-extrabold shadow-lg flex items-center justify-center gap-1"
                 >
                   <Zap className="w-3.5 h-3.5" /> Nova
                 </button>
@@ -949,7 +1320,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   onPointerDown={() => {
                     touchControlsRef.current.fireQueued = true;
                   }}
-                  className="w-16 h-12 rounded-xl bg-sky-400 active:bg-sky-300 border border-sky-200 text-slate-950 text-xs font-black shadow-lg"
+                  className="h-11 px-2 rounded-xl bg-sky-400 active:bg-sky-300 border border-sky-200 text-slate-950 text-xs font-black shadow-lg"
                 >
                   Bolt
                 </button>
@@ -1004,6 +1375,30 @@ export const GameHud: React.FC<GameHudProps> = ({
                   <div
                     className="h-full bg-cyan-400 transition-transform duration-100 origin-left"
                     style={{ transform: `scaleX(${Math.max(0, Math.min(1, hud.boostEnergyPct / 100))})` }}
+                  />
+                </div>
+              </div>
+              <div className="mt-1.5">
+                <div className="flex justify-between text-[10px] text-emerald-300 font-mono-tabular mb-0.5">
+                  <span>[X] {hud.abilityName}</span>
+                  <span data-testid="hud-ability-status">
+                    {hud.abilityActive
+                      ? 'ACTIVE'
+                      : hud.abilityReadyPct >= 1
+                        ? 'READY'
+                        : `${Math.round(hud.abilityReadyPct * 100)}%`}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full transition-transform duration-100 origin-left ${
+                      hud.abilityActive
+                        ? 'bg-amber-400'
+                        : hud.abilityReadyPct >= 1
+                          ? 'bg-emerald-400'
+                          : 'bg-emerald-700'
+                    }`}
+                    style={{ transform: `scaleX(${Math.max(0, Math.min(1, hud.abilityReadyPct))})` }}
                   />
                 </div>
               </div>
@@ -1085,6 +1480,18 @@ export const GameHud: React.FC<GameHudProps> = ({
                   tabIndex={-1}
                   onClick={(e) => {
                     e.currentTarget.blur();
+                    toggleFullscreen();
+                  }}
+                  aria-label="Toggle Fullscreen"
+                  className="flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-slate-950/85 hover:bg-slate-900 border border-slate-700/70 text-slate-100 shrink-0"
+                >
+                  {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
                     onToggleTouchControls();
                   }}
                   aria-label="Toggle Touch Pad"
@@ -1131,24 +1538,120 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             </div>
 
-            {/* Center Floating Boss Gap, Rival Callout, Trick & Wipeout Banner */}
-            <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-32 sm:top-5 flex flex-col items-center gap-1.5 text-center max-w-[90vw]">
+            {/* Center Floating Boss Gap, Armor HP Bar, Intro Card, Telegraph Alert, Rival Callout, Trick & Wipeout Banner */}
+            <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-44 sm:top-4 flex flex-col items-center gap-1.5 text-center max-w-[90vw]">
               {hud.bossActive && hud.bossName && hud.bossGapMeters !== null && (
                 <div
                   data-testid="hud-boss-gap"
-                  className="bg-slate-950/88 px-3 py-1 rounded-xl border border-amber-400/60 shadow-md flex items-center gap-2 whitespace-nowrap text-xs font-bold"
+                  className="bg-slate-950/92 px-3 py-1.5 rounded-xl border border-amber-400/60 shadow-md flex flex-col gap-1 min-w-[215px]"
                 >
-                  <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="text-white">{hud.bossName}</span>
-                  <span
-                    className={`font-mono-tabular ${
-                      hud.bossGapMeters >= 0 ? 'text-emerald-300' : 'text-rose-300'
-                    }`}
-                  >
-                    {hud.bossGapMeters >= 0
-                      ? `+${hud.bossGapMeters}m Ahead`
-                      : `${hud.bossGapMeters}m Behind`}
-                  </span>
+                  <div className="flex items-center justify-between gap-2 whitespace-nowrap text-xs font-bold">
+                    <span className="flex items-center gap-1.5 text-white">
+                      <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      {hud.bossName}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {hud.bossPhase && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold ${
+                            hud.bossPhase === 2
+                              ? 'bg-rose-500 text-white'
+                              : 'bg-amber-400/20 text-amber-300'
+                          }`}
+                        >
+                          P{hud.bossPhase}
+                        </span>
+                      )}
+                      <span
+                        className={`font-mono-tabular ${
+                          hud.bossGapMeters >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                        }`}
+                      >
+                        {hud.bossGapMeters >= 0
+                          ? `+${hud.bossGapMeters}m`
+                          : `${hud.bossGapMeters}m`}
+                      </span>
+                    </div>
+                  </div>
+                  {hud.bossMaxHp !== undefined && hud.bossHp !== undefined && (
+                    <div data-testid="hud-boss-hp" className="w-full space-y-0.5">
+                      <div className="flex items-center justify-between text-[9px] font-mono-tabular">
+                        <span className={hud.bossArmorBroken ? 'text-emerald-300 font-extrabold' : 'text-amber-300'}>
+                          {hud.bossArmorBroken ? 'ARMOR SHATTERED' : 'BOSS ARMOR'}
+                        </span>
+                        <span className="text-slate-300">
+                          {Math.round(hud.bossHp)}/{hud.bossMaxHp}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full transition-transform duration-150 origin-left ${
+                            hud.bossArmorBroken
+                              ? 'bg-emerald-400'
+                              : hud.bossPhase === 2
+                                ? 'bg-rose-500'
+                                : 'bg-amber-400'
+                          }`}
+                          style={{
+                            transform: `scaleX(${Math.max(
+                              0,
+                              Math.min(1, hud.bossHp / Math.max(1, hud.bossMaxHp)),
+                            )})`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {hud.bossIntroActive && hud.bossName && (
+                <div
+                  data-testid="boss-intro-banner"
+                  className="bg-slate-950/92 border border-amber-400/80 rounded-xl px-4 py-2 shadow-xl max-w-sm"
+                >
+                  <div className="text-[10px] font-black tracking-widest text-amber-300 uppercase">
+                    Summit Boss Duel
+                  </div>
+                  <div className="font-display text-base sm:text-lg font-black text-white leading-tight">
+                    {hud.bossName}
+                    {hud.bossTitle ? <span className="text-xs text-slate-300 font-semibold ml-1.5">· {hud.bossTitle}</span> : null}
+                  </div>
+                  {hud.bossSignatureAttack && (
+                    <div className="text-[11px] font-bold text-rose-300 mt-0.5">
+                      Signature Attack: {hud.bossSignatureAttack}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {hud.bossActive && hud.bossAlert && (
+                <div
+                  data-testid="hud-boss-alert"
+                  className="bg-rose-600/95 text-white px-3 py-1 rounded-lg border border-rose-300/70 shadow-lg text-[11px] font-extrabold tracking-wide animate-pulse"
+                >
+                  ! {hud.bossAlert}
+                </div>
+              )}
+
+              {hud.bossActive && hud.bossCounterAlert && (
+                <div
+                  data-testid="hud-boss-counter"
+                  className="bg-emerald-600/95 text-white px-3 py-1 rounded-lg border border-emerald-300/80 shadow-lg text-[11px] font-extrabold tracking-wide"
+                >
+                  {hud.bossCounterAlert}
+                </div>
+              )}
+
+              {hud.bossActive && hud.bossWeaknessTip && !hud.bossCounterAlert && (
+                <div
+                  className={`px-2.5 py-0.5 rounded-lg text-[10px] font-bold border ${
+                    hud.bossStunned
+                      ? 'bg-emerald-600/90 text-white border-emerald-300'
+                      : 'bg-slate-950/85 text-amber-200 border-slate-700/80'
+                  }`}
+                >
+                  {hud.bossStunned ? 'BOSS STAGGERED!' : `Counter: ${hud.bossWeaknessTip}`}
                 </div>
               )}
 
@@ -1192,10 +1695,22 @@ export const GameHud: React.FC<GameHudProps> = ({
 
           {/* Mobile Two-Thumb Controls */}
           {showTouchControls && (
-            <div className="flex items-end justify-between p-4 md:p-6 pointer-events-none">
-              <div className="flex items-center gap-3 pointer-events-auto">
+            <div
+              style={{ opacity: touchOpacity }}
+              className={`flex items-end justify-between p-2 sm:p-4 md:p-6 pointer-events-none ${
+                leftHanded ? 'flex-row-reverse' : ''
+              }`}
+            >
+              <div
+                style={{
+                  transform: `scale(${touchScale})`,
+                  transformOrigin: leftHanded ? 'bottom right' : 'bottom left',
+                }}
+                className="flex items-center gap-1.5 sm:gap-2.5 pointer-events-auto"
+              >
                 <button
                   type="button"
+                  tabIndex={-1}
                   aria-label="Carve Left"
                   onPointerDown={() => {
                     touchControlsRef.current.steer = -1;
@@ -1206,12 +1721,13 @@ export const GameHud: React.FC<GameHudProps> = ({
                   onPointerLeave={() => {
                     touchControlsRef.current.steer = 0;
                   }}
-                  className="w-16 h-16 rounded-2xl bg-slate-950/80 active:bg-amber-500 active:text-slate-950 border border-slate-600/80 text-white flex items-center justify-center shadow-lg"
+                  className={`${compactTouch ? 'w-12 h-12 sm:w-14 sm:h-14' : 'w-12 h-12 sm:w-16 sm:h-16'} rounded-2xl bg-slate-950/80 active:bg-amber-500 active:text-slate-950 border border-slate-600/80 text-white flex items-center justify-center shadow-lg`}
                 >
-                  <ChevronLeft className="w-8 h-8" />
+                  <ChevronLeft className="w-7 h-7 sm:w-8 sm:h-8" />
                 </button>
                 <button
                   type="button"
+                  tabIndex={-1}
                   aria-label="Carve Right"
                   onPointerDown={() => {
                     touchControlsRef.current.steer = 1;
@@ -1222,15 +1738,36 @@ export const GameHud: React.FC<GameHudProps> = ({
                   onPointerLeave={() => {
                     touchControlsRef.current.steer = 0;
                   }}
-                  className="w-16 h-16 rounded-2xl bg-slate-950/80 active:bg-amber-500 active:text-slate-950 border border-slate-600/80 text-white flex items-center justify-center shadow-lg"
+                  className={`${compactTouch ? 'w-12 h-12 sm:w-14 sm:h-14' : 'w-12 h-12 sm:w-16 sm:h-16'} rounded-2xl bg-slate-950/80 active:bg-amber-500 active:text-slate-950 border border-slate-600/80 text-white flex items-center justify-center shadow-lg`}
                 >
-                  <ChevronRight className="w-8 h-8" />
+                  <ChevronRight className="w-7 h-7 sm:w-8 sm:h-8" />
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 pointer-events-auto">
+              <div
+                style={{
+                  transform: `scale(${touchScale})`,
+                  transformOrigin: leftHanded ? 'bottom left' : 'bottom right',
+                }}
+                className="flex items-center gap-1 sm:gap-2 pointer-events-auto"
+              >
                 <button
                   type="button"
+                  tabIndex={-1}
+                  onPointerDown={() => {
+                    touchControlsRef.current.abilityQueued = true;
+                  }}
+                  className={`px-2 sm:px-2.5 h-11 sm:h-13 rounded-2xl border text-[10px] sm:text-[11px] font-extrabold shadow-lg ${
+                    hud.abilityReadyPct >= 1
+                      ? 'bg-emerald-400 text-slate-950 border-emerald-200'
+                      : 'bg-slate-950/80 text-slate-400 border-slate-700'
+                  }`}
+                >
+                  {hud.abilityName}
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
                   onPointerDown={() => {
                     touchControlsRef.current.brake = true;
                   }}
@@ -1240,12 +1777,13 @@ export const GameHud: React.FC<GameHudProps> = ({
                   onPointerLeave={() => {
                     touchControlsRef.current.brake = false;
                   }}
-                  className="px-3.5 h-14 rounded-2xl bg-slate-950/80 active:bg-rose-500 border border-slate-600/80 text-white text-xs font-bold shadow-lg"
+                  className="px-2 sm:px-3 h-11 sm:h-13 rounded-2xl bg-slate-950/80 active:bg-rose-500 border border-slate-600/80 text-white text-[11px] sm:text-xs font-bold shadow-lg"
                 >
                   Brake
                 </button>
                 <button
                   type="button"
+                  tabIndex={-1}
                   onPointerDown={() => {
                     touchControlsRef.current.boost = true;
                   }}
@@ -1255,12 +1793,13 @@ export const GameHud: React.FC<GameHudProps> = ({
                   onPointerLeave={() => {
                     touchControlsRef.current.boost = false;
                   }}
-                  className="px-3.5 h-14 rounded-2xl bg-cyan-500 active:bg-cyan-400 border border-cyan-300 text-slate-950 text-xs font-extrabold shadow-lg"
+                  className="px-2 sm:px-3 h-11 sm:h-13 rounded-2xl bg-cyan-500 active:bg-cyan-400 border border-cyan-300 text-slate-950 text-[11px] sm:text-xs font-extrabold shadow-lg"
                 >
                   Boost
                 </button>
                 <button
                   type="button"
+                  tabIndex={-1}
                   onPointerDown={() => {
                     touchControlsRef.current.tuck = true;
                   }}
@@ -1270,16 +1809,17 @@ export const GameHud: React.FC<GameHudProps> = ({
                   onPointerLeave={() => {
                     touchControlsRef.current.tuck = false;
                   }}
-                  className="px-3.5 h-14 rounded-2xl bg-slate-950/80 active:bg-emerald-500 border border-slate-600/80 text-white text-xs font-bold shadow-lg"
+                  className="px-2 sm:px-3 h-11 sm:h-13 rounded-2xl bg-slate-950/80 active:bg-emerald-500 border border-slate-600/80 text-white text-[11px] sm:text-xs font-bold shadow-lg"
                 >
                   Tuck
                 </button>
                 <button
                   type="button"
+                  tabIndex={-1}
                   onPointerDown={() => {
                     touchControlsRef.current.jumpQueued = true;
                   }}
-                  className="w-15 h-16 rounded-2xl bg-amber-500 active:bg-amber-400 border border-amber-300 text-slate-950 text-xs font-extrabold shadow-lg"
+                  className={`${compactTouch ? 'w-11 h-12 sm:w-13 sm:h-14' : 'w-12 h-12 sm:w-15 sm:h-16'} rounded-2xl bg-amber-500 active:bg-amber-400 border border-amber-300 text-slate-950 text-[11px] sm:text-xs font-extrabold shadow-lg`}
                 >
                   Jump
                 </button>
@@ -1306,8 +1846,22 @@ export const GameHud: React.FC<GameHudProps> = ({
               </p>
             </div>
 
-            {/* Live Gameplay & Audio Settings */}
+            {/* Live Gameplay, Graphics Quality, Touch Layout & Audio Settings */}
             <div className="rounded-xl bg-slate-950 border border-slate-800 p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="pause-player-name" className="text-xs font-semibold text-slate-300">
+                  Rider Name
+                </label>
+                <input
+                  id="pause-player-name"
+                  type="text"
+                  maxLength={16}
+                  value={settings.playerName ?? 'Rider'}
+                  onChange={(e) => onUpdateSettings({ playerName: e.target.value })}
+                  className="w-36 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700 text-xs font-bold text-white"
+                />
+              </div>
+
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-300">Sky</span>
                 <div className="flex items-center gap-1">
@@ -1323,6 +1877,55 @@ export const GameHud: React.FC<GameHudProps> = ({
                       }`}
                     >
                       {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-300">Graphics</span>
+                <div className="flex items-center gap-1">
+                  {(['auto', 'low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => onUpdateSettings({ graphicsQuality: q })}
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold capitalize ${
+                        (settings.graphicsQuality ?? 'auto') === q
+                          ? 'bg-emerald-400 text-slate-950'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-300 flex items-center gap-1">
+                  <Smartphone className="w-3.5 h-3.5 text-slate-400" />
+                  Pad Layout
+                </span>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { id: 'standard', label: 'Std' },
+                      { id: 'compact', label: 'Compact' },
+                      { id: 'left_handed', label: 'Lefty' },
+                    ] as { id: TouchLayoutMode; label: string }[]
+                  ).map((tl) => (
+                    <button
+                      key={tl.id}
+                      type="button"
+                      onClick={() => onUpdateSettings({ touchLayout: tl.id })}
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold ${
+                        touchLayout === tl.id
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {tl.label}
                     </button>
                   ))}
                 </div>
@@ -1349,6 +1952,53 @@ export const GameHud: React.FC<GameHudProps> = ({
                   }
                   className="w-full accent-amber-400 cursor-pointer"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <label htmlFor="touch-scale-range" className="font-semibold text-slate-300">
+                      Pad Size
+                    </label>
+                    <span className="font-mono-tabular text-sky-300 font-bold">
+                      {Math.round(touchScale * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    id="touch-scale-range"
+                    type="range"
+                    min={0.8}
+                    max={1.35}
+                    step={0.05}
+                    value={touchScale}
+                    onChange={(e) =>
+                      onUpdateSettings({ touchScale: Number(e.target.value) })
+                    }
+                    className="w-full accent-sky-400 cursor-pointer"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <label htmlFor="touch-opacity-range" className="font-semibold text-slate-300">
+                      Opacity
+                    </label>
+                    <span className="font-mono-tabular text-sky-300 font-bold">
+                      {Math.round(touchOpacity * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    id="touch-opacity-range"
+                    type="range"
+                    min={0.5}
+                    max={1.0}
+                    step={0.05}
+                    value={touchOpacity}
+                    onChange={(e) =>
+                      onUpdateSettings({ touchOpacity: Number(e.target.value) })
+                    }
+                    className="w-full accent-sky-400 cursor-pointer"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-1">
@@ -1378,6 +2028,18 @@ export const GameHud: React.FC<GameHudProps> = ({
                 >
                   Music: {settings.musicEnabled ? 'On' : 'Off'}
                 </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  className="flex-1 py-1.5 rounded-lg text-xs font-semibold border bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700 flex items-center justify-center gap-1.5"
+                >
+                  {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                  {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                </button>
+                <PWAInstallButton compact />
               </div>
             </div>
 
@@ -1567,10 +2229,31 @@ export const GameHud: React.FC<GameHudProps> = ({
                       Trophy Unlocked: {getMountainBoss(runSummary.bossId).trophyName}
                     </div>
                     <div className="text-[11px] text-amber-100/80">
-                      Boss Challenge Bounty Credited
+                      Summit Crown Claimed · Boss Bounty Credited
+                      {runSummary.bossArmorBroken ? ' · Armor Shattered!' : ''}
                     </div>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {runSummary.raceMode === 'boss' && !runSummary.bossDefeated && runSummary.bossName && (
+              <div
+                data-testid="boss-defeat-banner"
+                className="rounded-xl bg-rose-950/50 border border-rose-500/50 p-3 space-y-1"
+              >
+                <div className="text-xs font-extrabold text-rose-200 flex items-center gap-1.5">
+                  <Crown className="w-4 h-4 text-rose-400 shrink-0" />
+                  DEFEATED BY {runSummary.bossName.toUpperCase()}
+                </div>
+                <div className="text-[11px] text-slate-300">
+                  Place 1st ahead of the boss to claim their Mountain Trophy.
+                </div>
+                {runSummary.bossWeaknessHint && (
+                  <div className="text-[11px] text-amber-300 font-semibold">
+                    Tip: {runSummary.bossWeaknessHint}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1686,7 +2369,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                 }}
                 className="flex-1 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-extrabold text-sm"
               >
-                Ride Again
+                {runSummary.raceMode === 'boss' && !runSummary.bossDefeated
+                  ? 'Retry Boss Duel'
+                  : 'Ride Again'}
               </button>
               <button
                 type="button"

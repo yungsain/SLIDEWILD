@@ -43,6 +43,15 @@ export const RIDES: Record<RideId, RideConfig> = {
     bounce: 0.25,
     crashTolerance: 1.05,
     trickMultiplier: 1.0,
+    specialAbility: {
+      id: 'carving_surge',
+      name: 'Carving Surge',
+      shortLabel: 'Surge',
+      description: 'Crisp ash-runner snap turns and a downhill speed surge.',
+      cooldownSec: 8.5,
+      durationSec: 2.6,
+      accentColor: '#f59e0b',
+    },
   },
   racing_sled: {
     id: 'racing_sled',
@@ -61,6 +70,15 @@ export const RIDES: Record<RideId, RideConfig> = {
     bounce: 0.18,
     crashTolerance: 0.92,
     trickMultiplier: 1.1,
+    specialAbility: {
+      id: 'apex_overdrive',
+      name: 'Apex Overdrive',
+      shortLabel: 'Overdrive',
+      description: 'Aero nose vents open for peak straightaway speed.',
+      cooldownSec: 9.5,
+      durationSec: 3.0,
+      accentColor: '#ef4444',
+    },
   },
   snow_tube: {
     id: 'snow_tube',
@@ -79,6 +97,15 @@ export const RIDES: Record<RideId, RideConfig> = {
     bounce: 0.56,
     crashTolerance: 1.25,
     trickMultiplier: 1.25,
+    specialAbility: {
+      id: 'mega_bounce',
+      name: 'Mega Bounce',
+      shortLabel: 'Bounce',
+      description: 'Inflates elastic cushion for high vault + radial bump wave.',
+      cooldownSec: 8.5,
+      durationSec: 2.8,
+      accentColor: '#38bdf8',
+    },
   },
   snowboard: {
     id: 'snowboard',
@@ -99,6 +126,15 @@ export const RIDES: Record<RideId, RideConfig> = {
     bounce: 0.22,
     crashTolerance: 1.15,
     trickMultiplier: 1.4,
+    specialAbility: {
+      id: 'stunt_matrix',
+      name: 'Stunt Matrix',
+      shortLabel: 'Air Matrix',
+      description: 'Zero-G trick boost with rapid edge snap recovery.',
+      cooldownSec: 9.0,
+      durationSec: 3.4,
+      accentColor: '#fbbf24',
+    },
   },
   spring_jumper: {
     id: 'spring_jumper',
@@ -119,6 +155,15 @@ export const RIDES: Record<RideId, RideConfig> = {
     bounce: 0.64,
     crashTolerance: 1.32,
     trickMultiplier: 1.45,
+    specialAbility: {
+      id: 'coil_vault',
+      name: 'Coil Vault',
+      shortLabel: 'Vault',
+      description: 'Hydraulic super-spring catapults high above obstacles.',
+      cooldownSec: 8.5,
+      durationSec: 2.8,
+      accentColor: '#10b981',
+    },
   },
   ice_drifter: {
     id: 'ice_drifter',
@@ -139,6 +184,15 @@ export const RIDES: Record<RideId, RideConfig> = {
     bounce: 0.2,
     crashTolerance: 1.16,
     trickMultiplier: 1.25,
+    specialAbility: {
+      id: 'cryo_whip',
+      name: 'Cryo Drift Whip',
+      shortLabel: 'Ice Glide',
+      description: 'Freezes trail underneath for frictionless high-speed carving.',
+      cooldownSec: 9.0,
+      durationSec: 3.2,
+      accentColor: '#22d3ee',
+    },
   },
   rocket_sled: {
     id: 'rocket_sled',
@@ -159,6 +213,15 @@ export const RIDES: Record<RideId, RideConfig> = {
     bounce: 0.16,
     crashTolerance: 1.0,
     trickMultiplier: 1.18,
+    specialAbility: {
+      id: 'rocket_afterburner',
+      name: 'Rocket Afterburner',
+      shortLabel: 'Afterburn',
+      description: 'Ignites twin rocket cones for blistering hyper-thrust.',
+      cooldownSec: 10.0,
+      durationSec: 2.8,
+      accentColor: '#f97316',
+    },
   },
   jet_snowmobile: {
     id: 'jet_snowmobile',
@@ -179,6 +242,15 @@ export const RIDES: Record<RideId, RideConfig> = {
     bounce: 0.14,
     crashTolerance: 1.28,
     trickMultiplier: 1.15,
+    specialAbility: {
+      id: 'turbine_drive',
+      name: 'Turbine Overdrive',
+      shortLabel: 'Turbine',
+      description: 'Powers straight through powder/rock with armor shield.',
+      cooldownSec: 10.0,
+      durationSec: 3.2,
+      accentColor: '#ec4899',
+    },
   },
   sawblade_carver: {
     id: 'sawblade_carver',
@@ -200,6 +272,15 @@ export const RIDES: Record<RideId, RideConfig> = {
     bounce: 0.18,
     crashTolerance: 1.24,
     trickMultiplier: 1.3,
+    specialAbility: {
+      id: 'sawblade_cyclone',
+      name: 'Sawblade Cyclone',
+      shortLabel: 'Cyclone',
+      description: 'Emits shockwave pulse knocking nearby rivals off-line.',
+      cooldownSec: 9.5,
+      durationSec: 2.8,
+      accentColor: '#f43f5e',
+    },
   },
   hover_glider: {
     id: 'hover_glider',
@@ -221,6 +302,15 @@ export const RIDES: Record<RideId, RideConfig> = {
     bounce: 0.26,
     crashTolerance: 1.26,
     trickMultiplier: 1.42,
+    specialAbility: {
+      id: 'repulsor_glide',
+      name: 'Repulsor Glide',
+      shortLabel: 'Repulsor',
+      description: 'Anti-gravity hover surge + frictionless speed boost.',
+      cooldownSec: 10.0,
+      durationSec: 3.5,
+      accentColor: '#22d3ee',
+    },
   },
   armoured_tank: {
     id: 'armoured_tank',
@@ -242,6 +332,15 @@ export const RIDES: Record<RideId, RideConfig> = {
     bounce: 0.1,
     crashTolerance: 1.5,
     trickMultiplier: 1.05,
+    specialAbility: {
+      id: 'bulldozer_ram',
+      name: 'Bulldozer Ram',
+      shortLabel: 'Ram Armor',
+      description: 'Heavy overdrive shield deflects boulders and slams rivals.',
+      cooldownSec: 10.5,
+      durationSec: 3.8,
+      accentColor: '#84cc16',
+    },
   },
   anti_grav_pod: {
     id: 'anti_grav_pod',
@@ -264,6 +363,15 @@ export const RIDES: Record<RideId, RideConfig> = {
     bounce: 0.24,
     crashTolerance: 1.38,
     trickMultiplier: 1.55,
+    specialAbility: {
+      id: 'plasma_surge',
+      name: 'Plasma Warp Surge',
+      shortLabel: 'Plasma',
+      description: 'Ignites shield, Zero-G float, and hyper-plasma propulsion.',
+      cooldownSec: 11.0,
+      durationSec: 3.6,
+      accentColor: '#c084fc',
+    },
   },
 };
 
@@ -332,6 +440,7 @@ export interface PhysicsStepEvents {
   recovered: boolean;
   coinsPickedUp: number;
   boostTriggered: BoosterType | null;
+  abilityTriggered: string | null;
   shockwaveTriggered: boolean;
   warpedMeters: number;
   finished: boolean;
@@ -385,6 +494,9 @@ export function createInitialPhysicsState(maxBoostEnergy = 100): PhysicsState {
     icePathTimer: 0,
     shockwaveTimer: 0,
     warpFlashTimer: 0,
+    abilityTimer: 0,
+    abilityCooldown: 0,
+    activeAbilityName: '',
     boostEnergy: maxBoostEnergy,
     maxBoostEnergy,
     manualBoostActive: false,
@@ -532,6 +644,7 @@ export function stepSledPhysics(
     recovered: false,
     coinsPickedUp: 0,
     boostTriggered: null,
+    abilityTriggered: null,
     shockwaveTriggered: false,
     warpedMeters: 0,
     finished: false,
@@ -573,6 +686,13 @@ export function stepSledPhysics(
   if (state.warpFlashTimer > 0) {
     state.warpFlashTimer = Math.max(0, state.warpFlashTimer - dt);
   }
+  if (state.abilityTimer > 0) {
+    state.abilityTimer = Math.max(0, state.abilityTimer - dt);
+    if (state.abilityTimer <= 0) state.activeAbilityName = '';
+  }
+  if (state.abilityCooldown > 0) {
+    state.abilityCooldown = Math.max(0, state.abilityCooldown - dt);
+  }
   if (state.lastBoosterCooldown > 0) {
     state.lastBoosterCooldown = Math.max(0, state.lastBoosterCooldown - dt);
     if (state.lastBoosterCooldown <= 0) {
@@ -589,6 +709,86 @@ export function stepSledPhysics(
     state.trick.comboTimer = Math.max(0, state.trick.comboTimer - dt);
     if (state.trick.comboTimer <= 0) {
       state.trick.comboCount = 1;
+    }
+  }
+
+  // Vehicle Signature Special Active Ability Trigger
+  const sig = RIDES[ride.id]?.specialAbility;
+  if (input.abilityPressed && state.abilityCooldown <= 0 && state.ragdollTimer <= 0 && sig) {
+    state.abilityCooldown = sig.cooldownSec;
+    state.abilityTimer = sig.durationSec;
+    state.activeAbilityName = sig.name;
+    events.abilityTriggered = sig.name;
+    const dirX = -Math.sin(state.yaw);
+    const dirZ = -Math.cos(state.yaw);
+    state.trick.lastTrickLabel = `${sig.name}!`;
+    state.trick.lastTrickBannerTimer = 1.6;
+    state.boostEnergy = Math.min(boostCapacity, state.boostEnergy + 30);
+
+    switch (ride.id) {
+      case 'rocket_sled':
+      case 'racing_sled':
+        state.boostTimer = Math.max(state.boostTimer, sig.durationSec);
+        state.activeBoostType = 'hyper_boost';
+        state.vx += dirX * 15.5;
+        state.vz += dirZ * 15.5;
+        break;
+      case 'spring_jumper':
+      case 'snow_tube':
+        state.grounded = false;
+        state.coyoteTimer = 0;
+        state.vy = Math.max(state.vy, ride.id === 'spring_jumper' ? 16.5 : 13.5);
+        state.shockwaveTimer = 1.4;
+        events.jumped = true;
+        events.shockwaveTriggered = true;
+        break;
+      case 'snowboard':
+      case 'hover_glider':
+        state.lowGravTimer = Math.max(state.lowGravTimer, sig.durationSec);
+        state.boostTimer = Math.max(state.boostTimer, sig.durationSec);
+        state.activeBoostType = 'gravity_flip';
+        state.vx += dirX * 10;
+        state.vz += dirZ * 10;
+        break;
+      case 'ice_drifter':
+        state.icePathTimer = Math.max(state.icePathTimer, sig.durationSec);
+        state.boostTimer = Math.max(state.boostTimer, sig.durationSec);
+        state.activeBoostType = 'ice_path';
+        state.vx += dirX * 12;
+        state.vz += dirZ * 12;
+        break;
+      case 'sawblade_carver':
+        state.shockwaveTimer = 1.6;
+        state.boostTimer = Math.max(state.boostTimer, sig.durationSec);
+        state.activeBoostType = 'shockwave_pulse';
+        events.shockwaveTriggered = true;
+        state.vx += dirX * 11;
+        state.vz += dirZ * 11;
+        break;
+      case 'armoured_tank':
+      case 'jet_snowmobile':
+        state.overdriveTimer = Math.max(state.overdriveTimer, sig.durationSec);
+        state.boostTimer = Math.max(state.boostTimer, sig.durationSec);
+        state.activeBoostType = 'invincible_shield';
+        state.vx += dirX * 12;
+        state.vz += dirZ * 12;
+        break;
+      case 'anti_grav_pod':
+        state.overdriveTimer = Math.max(state.overdriveTimer, sig.durationSec);
+        state.lowGravTimer = Math.max(state.lowGravTimer, sig.durationSec);
+        state.boostTimer = Math.max(state.boostTimer, sig.durationSec);
+        state.activeBoostType = 'hyper_boost';
+        state.shockwaveTimer = 1.5;
+        events.shockwaveTriggered = true;
+        state.vx += dirX * 16;
+        state.vz += dirZ * 16;
+        break;
+      default:
+        state.boostTimer = Math.max(state.boostTimer, sig.durationSec);
+        state.activeBoostType = 'turbo_pad';
+        state.vx += dirX * 12;
+        state.vz += dirZ * 12;
+        break;
     }
   }
 

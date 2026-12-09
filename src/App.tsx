@@ -11,6 +11,7 @@ import {
   RIDER_OUTFITS,
   TEST_FREE_ALL_MODE,
   applyFreeAccessToSave,
+  clampSafeCurrency,
   evaluateRunChallenges,
   getDefaultSnowdownStats,
   loadPlayerSave,
@@ -45,6 +46,8 @@ import {
   upgradeComponentPurchase,
   upgradeStatPurchase,
 } from './game/upgrades';
+import { sharedMultiplayerClient } from './net/multiplayerClient';
+import { NetRoomSnapshot, sanitizeRoomCode } from './net/multiplayerProtocol';
 
 const INITIAL_HUD: HudSnapshot = {
   speedKmh: 0,
@@ -70,12 +73,19 @@ const INITIAL_HUD: HudSnapshot = {
   boostLabel: '',
   boostTimeRemaining: 0,
   boostEnergyPct: 100,
+  abilityName: 'Surge',
+  abilityReadyPct: 1,
+  abilityActive: false,
   magnetActive: false,
   lowGravActive: false,
   vehicleLevel: 1,
   bossActive: false,
   bossName: null,
+  bossPhase: null,
   bossGapMeters: null,
+  bossAlert: '',
+  bossWeaknessTip: '',
+  bossStunned: false,
   rivalCallout: '',
   finished: false,
   topSpeedKmh: 0,
@@ -83,8 +93,8 @@ const INITIAL_HUD: HudSnapshot = {
 };
 
 const INITIAL_SNOWDOWN_HUD: SnowdownHudSnapshot = {
-  aliveCount: 6,
-  totalCombatants: 6,
+  aliveCount: 8,
+  totalCombatants: 8,
   playerHp: 150,
   playerMaxHp: 150,
   playerShield: 0,
@@ -94,7 +104,17 @@ const INITIAL_SNOWDOWN_HUD: SnowdownHudSnapshot = {
   speedKmh: 0,
   boostEnergyPct: 100,
   fireCooldownPct: 0,
+  powerCooldownPct: 0,
   novaCooldownPct: 0,
+  specialCooldownPct: 0,
+  dodgeCooldownPct: 0,
+  superCharge: 0,
+  blockActive: false,
+  blockEnergyPct: 100,
+  counterReady: false,
+  stealthActive: false,
+  lockedTarget: null,
+  specialAbilityName: 'Special',
   stormRadius: 104,
   outsideStorm: false,
   stormPhase: 1,
@@ -102,6 +122,10 @@ const INITIAL_SNOWDOWN_HUD: SnowdownHudSnapshot = {
   activeBuffLabel: '',
   killFeedText: '',
   ruleset: 'last_rider',
+  canSpectate: false,
+  spectatingName: null,
+  damagePopups: [],
+  livePlayerCount: 1,
 };
 
 export default function App() {
@@ -128,6 +152,18 @@ export default function App() {
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
   const [snowdownHud, setSnowdownHud] = useState<SnowdownHudSnapshot>(INITIAL_SNOWDOWN_HUD);
   const [snowdownResult, setSnowdownResult] = useState<SnowdownMatchResult | null>(null);
+  const [networkRoom, setNetworkRoom] = useState<NetRoomSnapshot | null>(null);
+  const [networkStatus, setNetworkStatus] = useState<{
+    connected: boolean;
+    clientId: string | null;
+    pingMs: number | null;
+    error: string | null;
+  }>({
+    connected: false,
+    clientId: null,
+    pingMs: null,
+    error: null,
+  });
   const [showTouchControls, setShowTouchControls] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 768;
@@ -150,8 +186,16 @@ export default function App() {
     boost: false,
     jumpQueued: false,
     recoverQueued: false,
+    abilityQueued: false,
     fireQueued: false,
+    powerQueued: false,
     novaQueued: false,
+    superQueued: false,
+    blockHeld: false,
+    dodgeQueued: false,
+    targetLockQueued: false,
+    targetCycleQueued: false,
+    spectateFinishQueued: false,
   });
 
   useEffect(() => {
@@ -469,6 +513,77 @@ export default function App() {
     setGameState('playing');
   }, []);
 
+  useEffect(() => {
+    sharedMultiplayerClient.setHandlers({
+      onRoomUpdated: (room) => {
+        setNetworkRoom(room);
+      },
+      onStatusChange: (status) => {
+        setNetworkStatus(status);
+      },
+      onMatchStarted: (room) => {
+        setNetworkRoom(room);
+        setRaceMode(room.mode);
+        handleUpdateSnowdownSettings({
+          maxPlayers: room.settings.maxPlayers,
+          ruleset: room.settings.ruleset,
+          startingHp: room.settings.startingHp,
+          stormSpeed: room.settings.stormSpeed,
+          boostersEnabled: room.settings.boostersEnabled,
+          fairPlayStats: room.settings.fairPlayStats,
+          lanRoomCode: room.roomCode,
+        });
+        setChallengesOpen(false);
+        setGarageOpen(false);
+        setSnowdownLobbyOpen(false);
+        setRunSummary(null);
+        setSnowdownResult(null);
+        setRunNonce((n) => n + 1);
+        document.body.dataset.state = 'playing';
+        setGameState('playing');
+      },
+    });
+    return () => {
+      sharedMultiplayerClient.setHandlers({});
+    };
+  }, [handleUpdateSnowdownSettings]);
+
+  const deepLinkHandledRef = useRef(false);
+  useEffect(() => {
+    if (deepLinkHandledRef.current || typeof window === 'undefined') return;
+    deepLinkHandledRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const joinCodeRaw = params.get('joinRoom');
+    if (!joinCodeRaw) return;
+    const cleanCode = sanitizeRoomCode(joinCodeRaw);
+    const serverParam = (params.get('server') || '').trim();
+    const modeParam: RaceMode = params.get('mode') === 'pack' ? 'pack' : 'snowdown';
+    setRaceMode(modeParam);
+    handleUpdateSnowdownSettings({
+      lanMode: 'join_lan',
+      lanRoomCode: cleanCode,
+      lanServerUrl: serverParam,
+    });
+    if (!autostart) {
+      setSnowdownLobbyOpen(true);
+    }
+    sharedMultiplayerClient.joinRoom({
+      roomCode: cleanCode,
+      name: saveData.settings.playerName || 'LAN Rider',
+      rideId,
+      outfitId: saveData.selectedOutfit,
+      evolutionLevel: saveData.vehicleUpgrades[rideId]?.evolutionLevel ?? 1,
+      serverUrl: serverParam,
+    });
+  }, [
+    autostart,
+    handleUpdateSnowdownSettings,
+    rideId,
+    saveData.selectedOutfit,
+    saveData.settings.playerName,
+    saveData.vehicleUpgrades,
+  ]);
+
   const handleRestartRun = useCallback(() => {
     setRunSummary(null);
     setSnowdownResult(null);
@@ -503,9 +618,11 @@ export default function App() {
         currSd.bestSurvivalTime === null
           ? result.survivalTime
           : Math.max(currSd.bestSurvivalTime, result.survivalTime);
-      return {
+      return applyFreeAccessToSave({
         ...prev,
-        totalCoins: prev.totalCoins + result.rewardCoins,
+        totalCoins: TEST_FREE_ALL_MODE
+          ? INFINITE_CURRENCY_AMOUNT
+          : clampSafeCurrency(prev.totalCoins + result.rewardCoins),
         snowdown: {
           ...currSd,
           matchesPlayed: currSd.matchesPlayed + 1,
@@ -513,7 +630,7 @@ export default function App() {
           totalEliminations: currSd.totalEliminations + result.eliminations,
           bestSurvivalTime: nextBestSurvival,
         },
-      };
+      });
     });
   }, [updateSave]);
 
@@ -653,6 +770,8 @@ export default function App() {
         raceMode={raceMode}
         activeBossId={selectedBossId}
         snowdownSettings={snowdownStats.lobbySettings}
+        networkRoom={networkRoom}
+        localClientId={networkStatus.clientId}
         settings={saveData.settings}
         muted={muted}
         runNonce={runNonce}
@@ -708,9 +827,15 @@ export default function App() {
 
       <SnowdownLobbyModal
         open={snowdownLobbyOpen}
+        mode={raceMode === 'pack' ? 'pack' : 'snowdown'}
         rideId={rideId}
         rideLevel={rideLevels[rideId]}
+        outfitId={saveData.selectedOutfit}
+        playerName={saveData.settings.playerName ?? 'Pip'}
         snowdownStats={snowdownStats}
+        networkRoom={networkRoom}
+        networkStatus={networkStatus}
+        onUpdatePlayerName={(name) => handleUpdateSettings({ playerName: name })}
         onUpdateSettings={handleUpdateSnowdownSettings}
         onOpenGarage={() => setGarageOpen(true)}
         onStartMatch={handleStartGame}

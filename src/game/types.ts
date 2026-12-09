@@ -21,6 +21,10 @@ export type SurfaceType = 'packed' | 'powder' | 'ice' | 'rock';
 
 export type AtmosphereMode = 'morning' | 'sunset' | 'twilight';
 
+export type GraphicsQuality = 'auto' | 'low' | 'medium' | 'high';
+
+export type TouchLayoutMode = 'standard' | 'compact' | 'left_handed';
+
 export type RiderOutfitId = 'crimson' | 'cobalt' | 'emerald' | 'gold';
 
 export type BoosterType =
@@ -35,7 +39,9 @@ export type BoosterType =
   | 'invincible_shield'
   | 'gravity_flip'
   | 'ice_path'
-  | 'warp_portal';
+  | 'warp_portal'
+  | 'heal_pack'
+  | 'energy_cell';
 
 export type AiBehaviorClass =
   | 'speedster'
@@ -70,6 +76,11 @@ export interface GameSettings {
   touchSensitivity: number; // 0.7 .. 1.6
   cameraShake: boolean;
   musicEnabled: boolean;
+  graphicsQuality?: GraphicsQuality;
+  touchScale?: number; // 0.8 .. 1.35
+  touchOpacity?: number; // 0.5 .. 1.0
+  touchLayout?: TouchLayoutMode;
+  playerName?: string;
 }
 
 export interface ChallengeDef {
@@ -88,6 +99,16 @@ export interface SurfaceModifiers {
   bounceFactor: number;
   bumpiness: number;
   sprayColor: number;
+}
+
+export interface VehicleSpecialAbilityDef {
+  id: string;
+  name: string;
+  shortLabel: string;
+  description: string;
+  cooldownSec: number;
+  durationSec: number;
+  accentColor: string;
 }
 
 export interface RideConfig {
@@ -111,6 +132,7 @@ export interface RideConfig {
   bounce: number;
   crashTolerance: number; // max safe landing tilt radians
   trickMultiplier: number;
+  specialAbility?: VehicleSpecialAbilityDef;
 }
 
 export interface RampDef {
@@ -149,8 +171,15 @@ export type InputState = {
   jumpPressed: boolean; // edge-triggered jump
   recoverPressed: boolean; // edge-triggered recover
   boostPressed?: boolean; // manual Nitro Burst powered by Boost Capacity
-  firePressed?: boolean; // Snowdown snowball cannon
+  abilityPressed?: boolean; // vehicle signature active ability
+  firePressed?: boolean; // Snowdown basic frost bolt
+  powerAttackPressed?: boolean; // Snowdown heavy Cryo Lance
   novaPressed?: boolean; // Snowdown shockwave nova
+  superPressed?: boolean; // Snowdown Super Ability (100% meter)
+  blockHeld?: boolean; // Snowdown temporary shield / parry block
+  dodgePressed?: boolean; // Snowdown i-frame dash dodge
+  targetLockPressed?: boolean; // Snowdown toggle target lock
+  targetCyclePressed?: boolean; // Snowdown cycle locked target
 };
 
 export type VehicleStatKey =
@@ -261,6 +290,9 @@ export interface PhysicsState {
   icePathTimer: number;
   shockwaveTimer: number;
   warpFlashTimer: number;
+  abilityTimer: number;
+  abilityCooldown: number;
+  activeAbilityName: string;
   boostEnergy: number;
   maxBoostEnergy: number;
   manualBoostActive: boolean;
@@ -317,6 +349,43 @@ export interface MountainBossDef {
   rewardTokens: number;
   trophyName: string;
   introQuote: string;
+  signatureAttackName: string;
+  weaknessHint: string;
+}
+
+export type BossHazardKind =
+  | 'mortar_ring'
+  | 'ice_lance'
+  | 'boulder_quake'
+  | 'sawblade_line'
+  | 'plasma_orb';
+
+export interface BossHazardZone {
+  id: string;
+  kind: BossHazardKind;
+  x: number;
+  z: number;
+  radius: number;
+  telegraphTimer: number;
+  maxTelegraph: number;
+  activeTimer: number;
+  triggered: boolean;
+}
+
+export interface BossEncounterRuntime {
+  bossId: BossId;
+  phase: 1 | 2;
+  hp: number;
+  maxHp: number;
+  armorBroken: boolean;
+  countersLanded: number;
+  introTimer: number;
+  attackCooldown: number;
+  vulnerableTimer: number;
+  telegraphAlert: string;
+  weaknessCounterAlert: string;
+  counterAlertTimer: number;
+  hazards: BossHazardZone[];
 }
 
 export interface AiRacerState {
@@ -333,6 +402,7 @@ export interface RacerStanding {
   rideId: RideId;
   behaviorClass?: AiBehaviorClass;
   isBoss?: boolean;
+  isLanPeer?: boolean;
   isPlayer: boolean;
   place: number;
   finishTime: number | null;
@@ -363,12 +433,26 @@ export interface HudSnapshot {
   boostLabel: string;
   boostTimeRemaining: number;
   boostEnergyPct: number;
+  abilityName: string;
+  abilityReadyPct: number; // 1 = ready
+  abilityActive: boolean;
   magnetActive: boolean;
   lowGravActive: boolean;
   vehicleLevel: EvolutionLevel;
   bossActive: boolean;
   bossName: string | null;
+  bossTitle?: string | null;
+  bossPhase: 1 | 2 | null;
+  bossHp?: number;
+  bossMaxHp?: number;
+  bossArmorBroken?: boolean;
+  bossIntroActive?: boolean;
+  bossSignatureAttack?: string;
   bossGapMeters: number | null; // positive = player ahead, negative = boss ahead
+  bossAlert: string;
+  bossCounterAlert?: string;
+  bossWeaknessTip: string;
+  bossStunned: boolean;
   rivalCallout: string;
   finished: boolean;
   topSpeedKmh: number;
@@ -381,6 +465,8 @@ export interface RunSummary {
   bossId?: BossId | null;
   bossName?: string | null;
   bossDefeated?: boolean;
+  bossArmorBroken?: boolean;
+  bossWeaknessHint?: string | null;
   clearTime: number;
   bestTime: number;
   isNewBest: boolean;
@@ -404,7 +490,7 @@ export type SnowdownRuleset = 'last_rider' | 'armor_brawl' | 'frostball_frenzy';
 export type SnowdownAiPolicy = 'brawler' | 'sharpshooter' | 'scavenger' | 'flanker';
 
 export interface SnowdownLobbySettings {
-  maxPlayers: 4 | 6 | 8;
+  maxPlayers: 7 | 8 | 9 | 10;
   ruleset: SnowdownRuleset;
   startingHp: 100 | 150 | 200;
   stormSpeed: 'standard' | 'blitz' | 'endurance';
@@ -412,6 +498,7 @@ export interface SnowdownLobbySettings {
   fairPlayStats: boolean;
   lanMode: 'solo_bots' | 'host_lan' | 'join_lan';
   lanRoomCode: string;
+  lanServerUrl?: string;
 }
 
 export interface SnowdownCombatant {
@@ -419,6 +506,7 @@ export interface SnowdownCombatant {
   name: string;
   isPlayer: boolean;
   isLanPeer?: boolean;
+  netClientId?: string;
   rideId: RideId;
   evolutionLevel: EvolutionLevel;
   jacketColor: number;
@@ -449,7 +537,21 @@ export interface SnowdownCombatant {
   maxBoostEnergy: number;
   manualBoostActive: boolean;
   fireCooldown: number;
+  powerAttackCooldown: number;
   novaCooldown: number;
+  specialCooldown: number;
+  specialActiveTimer: number;
+  superCharge: number; // 0 .. 100
+  superActiveTimer: number;
+  dodgeCooldown: number;
+  dodgeTimer: number; // i-frames during dash
+  blockActive: boolean;
+  parryWindowTimer: number; // timed parry window on block onset
+  blockEnergy: number; // 0 .. 100
+  counterWindowTimer: number; // window after timed parry
+  knockbackResist: number; // 0 .. 0.85
+  stealthActive: boolean;
+  lockedTargetId: string | null;
   invincibleTimer: number;
   speedBoostTimer: number;
   lowGravTimer: number;
@@ -461,6 +563,7 @@ export interface SnowdownCombatant {
 export interface SnowdownProjectile {
   id: number;
   ownerId: string;
+  kind: 'frost_bolt' | 'cryo_lance' | 'super_orb';
   x: number;
   y: number;
   z: number;
@@ -481,11 +584,56 @@ export interface SnowdownPickup {
   cooldown: number;
 }
 
+export interface SnowdownIceBarrier {
+  id: string;
+  x: number;
+  z: number;
+  radius: number;
+  height: number;
+  hp: number;
+  maxHp: number;
+  destroyed: boolean;
+}
+
+export interface SnowdownStealthZone {
+  id: string;
+  x: number;
+  z: number;
+  radius: number;
+}
+
+export interface SnowdownHazard {
+  id: string;
+  x: number;
+  z: number;
+  radius: number;
+  cyclePeriod: number;
+  phaseOffset: number;
+  active: boolean;
+  telegraphing: boolean;
+}
+
+export interface SnowdownDamagePopup {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  amount: number;
+  label: string;
+  isCritOrCounter: boolean;
+  isHeal: boolean;
+  ttl: number;
+}
+
 export interface SnowdownState {
   settings: SnowdownLobbySettings;
   combatants: SnowdownCombatant[];
   projectiles: SnowdownProjectile[];
   pickups: SnowdownPickup[];
+  iceBarriers: SnowdownIceBarrier[];
+  stealthZones: SnowdownStealthZone[];
+  hazards: SnowdownHazard[];
+  damagePopups: SnowdownDamagePopup[];
   elapsedTime: number;
   stormRadius: number;
   stormMaxRadius: number;
@@ -499,9 +647,24 @@ export interface SnowdownState {
   killFeedText: string;
   killFeedTimer: number;
   nextProjId: number;
+  nextPopupId: number;
   eliminatedCounter: number;
+  spectatingId: string | null;
   matchFinished: boolean;
   winnerId: string | null;
+}
+
+export interface LockedTargetHudInfo {
+  id: string;
+  name: string;
+  hp: number;
+  maxHp: number;
+  shield: number;
+  distanceMeters: number;
+  occluded: boolean;
+  screenX?: number;
+  screenY?: number;
+  onScreen?: boolean;
 }
 
 export interface SnowdownHudSnapshot {
@@ -515,8 +678,18 @@ export interface SnowdownHudSnapshot {
   damageDealt: number;
   speedKmh: number;
   boostEnergyPct: number;
-  fireCooldownPct: number; // 0 = ready, 1 = just fired
-  novaCooldownPct: number; // 0 = ready, 1 = just used
+  fireCooldownPct: number; // 0 = ready
+  powerCooldownPct: number; // 0 = ready
+  novaCooldownPct: number; // 0 = ready
+  specialCooldownPct: number; // 0 = ready
+  dodgeCooldownPct: number; // 0 = ready
+  superCharge: number; // 0 .. 100
+  blockActive: boolean;
+  blockEnergyPct: number;
+  counterReady: boolean;
+  stealthActive: boolean;
+  lockedTarget: LockedTargetHudInfo | null;
+  specialAbilityName: string;
   stormRadius: number;
   outsideStorm: boolean;
   stormPhase: number;
@@ -524,6 +697,18 @@ export interface SnowdownHudSnapshot {
   activeBuffLabel: string;
   killFeedText: string;
   ruleset: SnowdownRuleset;
+  canSpectate: boolean;
+  spectatingName: string | null;
+  damagePopups: {
+    id: number;
+    amount: number;
+    label: string;
+    isCritOrCounter: boolean;
+    isHeal: boolean;
+    screenX: number;
+    screenY: number;
+  }[];
+  livePlayerCount: number;
 }
 
 export interface SnowdownStandingRow {
@@ -531,6 +716,7 @@ export interface SnowdownStandingRow {
   name: string;
   rideId: RideId;
   isPlayer: boolean;
+  isLanPeer?: boolean;
   place: number;
   alive: boolean;
   eliminations: number;
@@ -557,6 +743,3 @@ export interface SnowdownCareerStats {
   bestSurvivalTime: number | null;
   lobbySettings: SnowdownLobbySettings;
 }
-
-
-

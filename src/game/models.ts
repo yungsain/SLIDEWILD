@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { baseTerrainHeightAt, trailCenterX } from './terrain';
-import { BoosterDef, RampDef, RideId, VehicleVisualSpec } from './types';
+import { BoosterDef, BossHazardKind, RampDef, RideId, VehicleVisualSpec } from './types';
 
 export interface RiderRig {
   root: THREE.Group;
@@ -1825,29 +1825,409 @@ export function buildBoosterMesh(booster: BoosterDef): THREE.Group {
 }
 
 /**
- * Builds an unmistakable hovering gold crown + aura ring for the 5 Mountain Bosses.
+ * Builds distinct iconic 3D armor, crests, wings, horns, or sovereign halos for each of the 5 Mountain Bosses.
  */
-export function buildBossCrownAura(accentHex = '#facc15'): THREE.Group {
+export function buildBossCrownAura(
+  accentHex = '#facc15',
+  bossId?: 'boss_baron' | 'boss_queen' | 'boss_yeti' | 'boss_phantom' | 'boss_king',
+): THREE.Group {
   const group = new THREE.Group();
   const matGold = new THREE.MeshStandardMaterial({
     color: new THREE.Color(accentHex),
-    emissive: 0xd97706,
-    emissiveIntensity: 1.35,
+    emissive: new THREE.Color(accentHex),
+    emissiveIntensity: 0.72,
     roughness: 0.18,
     metalness: 0.85,
   });
+  const matDarkArmor = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.35,
+    metalness: 0.75,
+  });
 
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.055, 8, 24), matGold);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.06, 8, 24), matGold);
   ring.rotation.x = Math.PI * 0.5;
   ring.position.y = 0.08;
   group.add(ring);
 
-  const crown = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.46, 5), matGold);
-  crown.rotation.x = Math.PI;
-  crown.position.y = 1.92;
-  group.add(crown);
+  if (bossId === 'boss_baron') {
+    // Baron Frostbite: twin shoulder mortar pods + heavy fortress crest
+    for (const s of [-1, 1]) {
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.55, 8), matDarkArmor);
+      pod.position.set(s * 0.62, 1.32, -0.05);
+      pod.rotation.x = -0.35;
+      group.add(pod);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.24, 8), matGold);
+      tip.position.set(s * 0.62, 1.56, -0.16);
+      tip.rotation.x = -Math.PI * 0.35;
+      group.add(tip);
+    }
+    const fortress = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.28, 0.42), matGold);
+    fortress.position.y = 1.98;
+    group.add(fortress);
+  } else if (bossId === 'boss_queen') {
+    // Kestrel Velocity: swept twin ice-blade wings + razor visor crest
+    for (const s of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.25, 4), matGold);
+      wing.position.set(s * 0.78, 1.25, 0.25);
+      wing.rotation.z = -s * 1.05;
+      wing.rotation.x = 0.45;
+      group.add(wing);
+    }
+    const tiara = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), matGold);
+    tiara.position.y = 1.95;
+    group.add(tiara);
+  } else if (bossId === 'boss_yeti') {
+    // Yeti Shredder: twin curved mammoth horns + spiked boulder shoulders
+    for (const s of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.72, 6), matGold);
+      horn.position.set(s * 0.36, 1.88, 0);
+      horn.rotation.z = -s * 0.52;
+      group.add(horn);
+      const shoulder = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), matDarkArmor);
+      shoulder.position.set(s * 0.65, 1.28, 0);
+      group.add(shoulder);
+    }
+  } else if (bossId === 'boss_phantom') {
+    // Valkyrie Blade: tilted triple saw-halo + stealth cape fins
+    const sawRing = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.05, 6, 16), matGold);
+    sawRing.position.set(0, 1.45, 0.45);
+    sawRing.rotation.x = 0.4;
+    group.add(sawRing);
+    for (const s of [-1, 1]) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.36), matDarkArmor);
+      fin.position.set(s * 0.48, 1.15, 0.45);
+      fin.rotation.y = s * 0.35;
+      group.add(fin);
+    }
+  } else {
+    // Commander Zero (or default): floating multi-ring sovereign crown & prism
+    const upperHalo = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.055, 8, 24), matGold);
+    upperHalo.rotation.x = Math.PI * 0.5;
+    upperHalo.position.y = 1.92;
+    group.add(upperHalo);
+    const prism = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), matGold);
+    prism.position.y = 2.22;
+    group.add(prism);
+  }
 
   return group;
 }
+
+/**
+ * Wide clear-span Crystalline Ice Cave Tunnel along the mid-mountain glacier pass.
+ * Interior clearance is 25m wide x 13.5m high so high-speed riders never clip.
+ */
+export function buildIceCaveTunnel(): THREE.Group {
+  const group = new THREE.Group();
+
+  const matIceWall = new THREE.MeshStandardMaterial({
+    color: 0xbae6fd,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.25,
+    roughness: 0.16,
+    metalness: 0.18,
+    transparent: true,
+    opacity: 0.84,
+    flatShading: true,
+  });
+  const matDeepIce = new THREE.MeshStandardMaterial({
+    color: 0x0369a1,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 0.4,
+    roughness: 0.2,
+    metalness: 0.25,
+  });
+  const matSnowCap = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.85,
+  });
+
+  const archOffsets = [-16, -8, 0, 8, 16];
+  const archSpanX = 13.6;
+  const archHeight = 13.5;
+
+  for (let i = 0; i < archOffsets.length; i++) {
+    const zOff = archOffsets[i];
+    const rib = new THREE.Mesh(
+      new THREE.TorusGeometry(archSpanX, 1.35, 6, 18, Math.PI),
+      matIceWall,
+    );
+    rib.position.set(0, 0, zOff);
+    rib.scale.set(1, archHeight / archSpanX, 1.25);
+    rib.castShadow = true;
+    group.add(rib);
+
+    for (const side of [-1, 1]) {
+      const crystalBase = new THREE.Mesh(
+        new THREE.ConeGeometry(2.1, 7.5, 6),
+        matDeepIce,
+      );
+      crystalBase.position.set(side * (archSpanX + 0.8), 3.4, zOff);
+      crystalBase.rotation.z = side * 0.18;
+      group.add(crystalBase);
+
+      const snowMound = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(2.4, 0),
+        matSnowCap,
+      );
+      snowMound.scale.set(1.2, 0.55, 1.4);
+      snowMound.position.set(side * (archSpanX + 1.4), 0.3, zOff);
+      group.add(snowMound);
+    }
+
+    // Dangling icicles high on the arch crown (well above rider height)
+    for (let k = -2; k <= 2; k++) {
+      const ang = Math.PI * 0.5 + k * 0.22;
+      const ix = Math.cos(ang) * (archSpanX - 0.8);
+      const iy = Math.sin(ang) * (archHeight - 0.8);
+      const icicle = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.65, 5), matIceWall);
+      icicle.rotation.x = Math.PI;
+      icicle.position.set(ix, iy - 0.65, zOff);
+      group.add(icicle);
+    }
+  }
+
+  return group;
+}
+
+/**
+ * Scenic Frozen Alpine Lake placed cleanly alongside the valley approach near Finish Village.
+ */
+export function buildFrozenLake(): THREE.Group {
+  const group = new THREE.Group();
+
+  const matLakeIce = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.22,
+    roughness: 0.08,
+    metalness: 0.38,
+  });
+  const matFrostRing = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.55,
+  });
+  const matBank = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.86,
+  });
+
+  const surface = new THREE.Mesh(new THREE.CircleGeometry(14, 32), matLakeIce);
+  surface.rotation.x = -Math.PI * 0.5;
+  surface.scale.set(1.25, 1.0, 1.55);
+  surface.position.y = 0.06;
+  surface.receiveShadow = true;
+  group.add(surface);
+
+  const crackRing = new THREE.Mesh(new THREE.RingGeometry(6.8, 7.1, 28), matFrostRing);
+  crackRing.rotation.x = -Math.PI * 0.5;
+  crackRing.scale.set(1.2, 1.0, 1.45);
+  crackRing.position.y = 0.08;
+  group.add(crackRing);
+
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(14.1, 0.95, 8, 28), matBank);
+  rim.rotation.x = Math.PI * 0.5;
+  rim.scale.set(1.25, 1.55, 0.55);
+  rim.position.y = 0.15;
+  group.add(rim);
+
+  return group;
+}
+
+/**
+ * Destructible Crystalline Ice Barrier for tactical cover in Snowdown.
+ */
+export function buildIceBarrierMesh(
+  radius: number,
+  height: number,
+): { group: THREE.Group; core: THREE.Group } {
+  const group = new THREE.Group();
+  const core = new THREE.Group();
+
+  const matIce = new THREE.MeshStandardMaterial({
+    color: 0x7dd3fc,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.32,
+    roughness: 0.14,
+    metalness: 0.22,
+    transparent: true,
+    opacity: 0.88,
+    flatShading: true,
+  });
+  const matBase = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.85,
+  });
+
+  const baseMound = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.92, radius * 1.12, 0.55, 8),
+    matBase,
+  );
+  baseMound.position.y = 0.25;
+  group.add(baseMound);
+
+  const mainPrism = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.45, radius * 0.88, height, 6),
+    matIce,
+  );
+  mainPrism.position.y = height * 0.5;
+  mainPrism.castShadow = true;
+  core.add(mainPrism);
+
+  for (const side of [-1, 1]) {
+    const shard = new THREE.Mesh(
+      new THREE.ConeGeometry(radius * 0.38, height * 0.85, 5),
+      matIce,
+    );
+    shard.position.set(side * radius * 0.48, height * 0.42, 0.12);
+    shard.rotation.z = side * -0.22;
+    core.add(shard);
+  }
+
+  group.add(core);
+  return { group, core };
+}
+
+/**
+ * Swirling snowdrift mist dome indicating tactical Stealth Zones in Snowdown.
+ */
+export function buildStealthDriftMesh(radius: number): THREE.Group {
+  const group = new THREE.Group();
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(radius - 0.35, radius, 36),
+    new THREE.MeshBasicMaterial({
+      color: 0xbae6fd,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+    }),
+  );
+  ring.rotation.x = -Math.PI * 0.5;
+  ring.position.y = 0.15;
+  group.add(ring);
+
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.48),
+    new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  dome.scale.set(1, 0.38, 1);
+  group.add(dome);
+
+  return group;
+}
+
+/**
+ * Pulsing Cryo Geyser Hazard Vent for Snowdown Arena.
+ */
+export function buildGeyserVentMesh(
+  radius: number,
+): { group: THREE.Group; ring: THREE.Mesh; plume: THREE.Mesh } {
+  const group = new THREE.Group();
+
+  const crater = new THREE.Mesh(
+    new THREE.TorusGeometry(radius * 0.35, 0.28, 7, 16),
+    new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 }),
+  );
+  crater.rotation.x = Math.PI * 0.5;
+  crater.position.y = 0.12;
+  group.add(crater);
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(radius - 0.25, radius, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.3,
+      side: THREE.DoubleSide,
+    }),
+  );
+  ring.rotation.x = -Math.PI * 0.5;
+  ring.position.y = 0.18;
+  group.add(ring);
+
+  const plume = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.28, radius * 0.62, 9.5, 12, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  plume.position.y = 4.75;
+  plume.visible = false;
+  group.add(plume);
+
+  return { group, ring, plume };
+}
+
+/**
+ * Ground Telegraph Ring + Signature Boss Attack Hazard visual for Boss Duels.
+ */
+export function buildBossHazardMesh(
+  kind: BossHazardKind,
+  radius: number,
+): { group: THREE.Group; ring: THREE.Mesh; core: THREE.Mesh } {
+  const group = new THREE.Group();
+
+  const colorMap: Record<BossHazardKind, number> = {
+    mortar_ring: 0xfacc15,
+    ice_lance: 0x38bdf8,
+    boulder_quake: 0xf97316,
+    sawblade_line: 0xf43f5e,
+    plasma_orb: 0xc084fc,
+  };
+  const colHex = colorMap[kind] ?? 0xf43f5e;
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(radius - 0.32, radius, 28),
+    new THREE.MeshBasicMaterial({
+      color: colHex,
+      transparent: true,
+      opacity: 0.82,
+      side: THREE.DoubleSide,
+    }),
+  );
+  ring.rotation.x = -Math.PI * 0.5;
+  ring.position.y = 0.16;
+  group.add(ring);
+
+  let coreGeo: THREE.BufferGeometry;
+  if (kind === 'ice_lance') {
+    coreGeo = new THREE.ConeGeometry(radius * 0.32, 6.2, 6);
+  } else if (kind === 'boulder_quake') {
+    coreGeo = new THREE.DodecahedronGeometry(radius * 0.42, 0);
+  } else if (kind === 'sawblade_line') {
+    coreGeo = new THREE.CylinderGeometry(radius * 0.52, radius * 0.52, 0.36, 14);
+  } else {
+    coreGeo = new THREE.SphereGeometry(radius * 0.34, 12, 10);
+  }
+
+  const core = new THREE.Mesh(
+    coreGeo,
+    new THREE.MeshStandardMaterial({
+      color: colHex,
+      emissive: colHex,
+      emissiveIntensity: 1.2,
+      roughness: 0.25,
+    }),
+  );
+  core.position.y = kind === 'ice_lance' ? 3.1 : 1.3;
+  core.visible = false;
+  group.add(core);
+
+  return { group, ring, core };
+}
+
 
 

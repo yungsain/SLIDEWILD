@@ -101,6 +101,11 @@ export const DEFAULT_SETTINGS: GameSettings = {
   touchSensitivity: 1.0,
   cameraShake: true,
   musicEnabled: true,
+  graphicsQuality: 'auto',
+  touchScale: 1.0,
+  touchOpacity: 0.9,
+  touchLayout: 'standard',
+  playerName: 'Pip',
 };
 
 export interface PlayerSaveData {
@@ -129,7 +134,7 @@ export const INFINITE_TOKENS_AMOUNT = INFINITE_CURRENCY_AMOUNT;
 
 export function getDefaultSnowdownLobbySettings(): SnowdownLobbySettings {
   return {
-    maxPlayers: 6,
+    maxPlayers: 8,
     ruleset: 'last_rider',
     startingHp: 150,
     stormSpeed: 'standard',
@@ -137,6 +142,7 @@ export function getDefaultSnowdownLobbySettings(): SnowdownLobbySettings {
     fairPlayStats: false,
     lanMode: 'solo_bots',
     lanRoomCode: 'SNOW-7777',
+    lanServerUrl: '',
   };
 }
 
@@ -153,31 +159,51 @@ export function getDefaultSnowdownStats(): SnowdownCareerStats {
 function sanitizeSnowdownStats(raw?: Partial<SnowdownCareerStats>): SnowdownCareerStats {
   const def = getDefaultSnowdownStats();
   if (!raw) return def;
-  const rawSet = (raw.lobbySettings || {}) as Partial<SnowdownLobbySettings>;
-  const maxPlayers = rawSet.maxPlayers === 4 || rawSet.maxPlayers === 6 || rawSet.maxPlayers === 8 ? rawSet.maxPlayers : 6;
-  const startingHp = rawSet.startingHp === 100 || rawSet.startingHp === 150 || rawSet.startingHp === 200 ? rawSet.startingHp : 150;
+  const rawSet = (raw.lobbySettings || {}) as Partial<SnowdownLobbySettings> & { maxPlayers?: number };
+  const rawMax = rawSet.maxPlayers;
+  const maxPlayers: 7 | 8 | 9 | 10 =
+    rawMax === 7 || rawMax === 8 || rawMax === 9 || rawMax === 10
+      ? rawMax
+      : rawMax === 4 || rawMax === 6
+        ? 7
+        : 8;
+  const startingHp =
+    rawSet.startingHp === 100 || rawSet.startingHp === 150 || rawSet.startingHp === 200
+      ? rawSet.startingHp
+      : 150;
   const ruleset =
-    rawSet.ruleset === 'last_rider' || rawSet.ruleset === 'armor_brawl' || rawSet.ruleset === 'frostball_frenzy'
+    rawSet.ruleset === 'last_rider' ||
+    rawSet.ruleset === 'armor_brawl' ||
+    rawSet.ruleset === 'frostball_frenzy'
       ? rawSet.ruleset
       : 'last_rider';
   const stormSpeed =
-    rawSet.stormSpeed === 'standard' || rawSet.stormSpeed === 'blitz' || rawSet.stormSpeed === 'endurance'
+    rawSet.stormSpeed === 'standard' ||
+    rawSet.stormSpeed === 'blitz' ||
+    rawSet.stormSpeed === 'endurance'
       ? rawSet.stormSpeed
       : 'standard';
   const lanMode =
-    rawSet.lanMode === 'solo_bots' || rawSet.lanMode === 'host_lan' || rawSet.lanMode === 'join_lan'
+    rawSet.lanMode === 'solo_bots' ||
+    rawSet.lanMode === 'host_lan' ||
+    rawSet.lanMode === 'join_lan'
       ? rawSet.lanMode
       : 'solo_bots';
 
   return {
-    matchesPlayed: typeof raw.matchesPlayed === 'number' && raw.matchesPlayed >= 0 ? Math.floor(raw.matchesPlayed) : 0,
+    matchesPlayed:
+      typeof raw.matchesPlayed === 'number' && raw.matchesPlayed >= 0
+        ? Math.floor(raw.matchesPlayed)
+        : 0,
     wins: typeof raw.wins === 'number' && raw.wins >= 0 ? Math.floor(raw.wins) : 0,
     totalEliminations:
       typeof raw.totalEliminations === 'number' && raw.totalEliminations >= 0
         ? Math.floor(raw.totalEliminations)
         : 0,
     bestSurvivalTime:
-      typeof raw.bestSurvivalTime === 'number' && raw.bestSurvivalTime > 0 ? raw.bestSurvivalTime : null,
+      typeof raw.bestSurvivalTime === 'number' && raw.bestSurvivalTime > 0
+        ? raw.bestSurvivalTime
+        : null,
     lobbySettings: {
       maxPlayers,
       ruleset,
@@ -188,9 +214,50 @@ function sanitizeSnowdownStats(raw?: Partial<SnowdownCareerStats>): SnowdownCare
       lanMode,
       lanRoomCode:
         typeof rawSet.lanRoomCode === 'string' && rawSet.lanRoomCode.trim()
-          ? rawSet.lanRoomCode.trim().slice(0, 16)
+          ? rawSet.lanRoomCode.trim().toUpperCase().slice(0, 12)
           : 'SNOW-7777',
+      lanServerUrl:
+        typeof rawSet.lanServerUrl === 'string' ? rawSet.lanServerUrl.trim().slice(0, 128) : '',
     },
+  };
+}
+
+function sanitizeSettings(raw?: Partial<GameSettings>): GameSettings {
+  const s = raw || {};
+  return {
+    atmosphere:
+      s.atmosphere === 'morning' || s.atmosphere === 'sunset' || s.atmosphere === 'twilight'
+        ? s.atmosphere
+        : DEFAULT_SETTINGS.atmosphere,
+    touchSensitivity:
+      typeof s.touchSensitivity === 'number' && Number.isFinite(s.touchSensitivity)
+        ? Math.max(0.7, Math.min(1.6, s.touchSensitivity))
+        : DEFAULT_SETTINGS.touchSensitivity,
+    cameraShake: typeof s.cameraShake === 'boolean' ? s.cameraShake : DEFAULT_SETTINGS.cameraShake,
+    musicEnabled: typeof s.musicEnabled === 'boolean' ? s.musicEnabled : DEFAULT_SETTINGS.musicEnabled,
+    graphicsQuality:
+      s.graphicsQuality === 'auto' ||
+      s.graphicsQuality === 'low' ||
+      s.graphicsQuality === 'medium' ||
+      s.graphicsQuality === 'high'
+        ? s.graphicsQuality
+        : DEFAULT_SETTINGS.graphicsQuality,
+    touchScale:
+      typeof s.touchScale === 'number' && Number.isFinite(s.touchScale)
+        ? Math.max(0.8, Math.min(1.35, s.touchScale))
+        : DEFAULT_SETTINGS.touchScale,
+    touchOpacity:
+      typeof s.touchOpacity === 'number' && Number.isFinite(s.touchOpacity)
+        ? Math.max(0.5, Math.min(1.0, s.touchOpacity))
+        : DEFAULT_SETTINGS.touchOpacity,
+    touchLayout:
+      s.touchLayout === 'standard' || s.touchLayout === 'compact' || s.touchLayout === 'left_handed'
+        ? s.touchLayout
+        : DEFAULT_SETTINGS.touchLayout,
+    playerName:
+      typeof s.playerName === 'string' && s.playerName.trim()
+        ? s.playerName.replace(/[<>`"'\\]/g, '').trim().slice(0, 16)
+        : DEFAULT_SETTINGS.playerName,
   };
 }
 
@@ -236,7 +303,7 @@ export function applyFreeAccessToSave(
 export function getDefaultSaveData(): PlayerSaveData {
   const base: PlayerSaveData = {
     bestTime: null,
-    totalCoins: 100, // Starter Mountain Coins when TEST_FREE_ALL_MODE is disabled
+    totalCoins: 100,
     energyCores: 2,
     legendTokens: 0,
     selectedRideId: 'wooden_sled',
@@ -290,9 +357,7 @@ export function loadPlayerSave(): PlayerSaveData {
 
       const loaded: PlayerSaveData = {
         bestTime:
-          typeof parsed.bestTime === 'number' && parsed.bestTime > 0
-            ? parsed.bestTime
-            : null,
+          typeof parsed.bestTime === 'number' && parsed.bestTime > 0 ? parsed.bestTime : null,
         totalCoins:
           typeof parsed.totalCoins === 'number' && parsed.totalCoins >= 0
             ? clampSafeCurrency(parsed.totalCoins)
@@ -326,16 +391,12 @@ export function loadPlayerSave(): PlayerSaveData {
         vehicleUpgrades,
         savedLoadouts,
         bossTrophies: Array.isArray(parsed.bossTrophies) ? parsed.bossTrophies : [],
-        settings: {
-          ...DEFAULT_SETTINGS,
-          ...(parsed.settings || {}),
-        },
+        settings: sanitizeSettings(parsed.settings),
         snowdown: sanitizeSnowdownStats(parsed.snowdown),
       };
       return applyFreeAccessToSave(loaded);
     }
 
-    // Migrate legacy v1 keys seamlessly
     const legacyBest = Number(window.localStorage.getItem(LEGACY_BEST_TIME));
     const legacyCoins = Number(window.localStorage.getItem(LEGACY_TOTAL_COINS));
     if (Number.isFinite(legacyBest) && legacyBest > 0) {
@@ -406,4 +467,3 @@ export function evaluateRunChallenges(
 
   return newlyEarned;
 }
-

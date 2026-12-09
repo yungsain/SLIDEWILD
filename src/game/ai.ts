@@ -1,6 +1,7 @@
 import { RIDES, createInitialPhysicsState, stepSledPhysics } from './physics';
 import {
   COURSE_BOOSTERS,
+  COURSE_FINISH_Z,
   COURSE_LENGTH,
   COURSE_OBSTACLES,
   COURSE_RAMPS,
@@ -13,6 +14,8 @@ import {
   AiBehaviorClass,
   AiRacerProfile,
   AiRacerState,
+  BossEncounterRuntime,
+  BossHazardKind,
   BossId,
   EffectiveRideStats,
   EvolutionLevel,
@@ -22,8 +25,11 @@ import {
   RaceMode,
   RacerStanding,
   RideId,
+  RiderOutfitId,
 } from './types';
 import { computeEffectiveRideStats, createDefaultVehicleUpgradeState } from './upgrades';
+import { RIDER_OUTFITS } from './progression';
+import type { NetCombatantTelemetry, NetRoomSnapshot } from '../net/multiplayerProtocol';
 
 export interface AiBehaviorClassMeta {
   id: AiBehaviorClass;
@@ -117,6 +123,8 @@ export const MOUNTAIN_BOSSES: MountainBossDef[] = [
     rewardTokens: 1,
     trophyName: 'Iron Treads Crest',
     introQuote: 'Hold the center line if you dare!',
+    signatureAttackName: 'Glacial Mortar Slam',
+    weaknessHint: 'Jump or Nitro-dash out of the amber mortar ring to overheat Baron’s treads!',
   },
   {
     id: 'boss_queen',
@@ -135,6 +143,8 @@ export const MOUNTAIN_BOSSES: MountainBossDef[] = [
     rewardTokens: 1,
     trophyName: 'Cyan Apex Crown',
     introQuote: 'Catch my slipstream on the glacial hairpins!',
+    signatureAttackName: 'Ice Lance Volley',
+    weaknessHint: 'Carve wide outside the cyan lance ring to catch Kestrel’s slipstream surge!',
   },
   {
     id: 'boss_yeti',
@@ -153,6 +163,8 @@ export const MOUNTAIN_BOSSES: MountainBossDef[] = [
     rewardTokens: 1,
     trophyName: 'Skybound Fang',
     introQuote: 'Every kicker belongs to the Shredder!',
+    signatureAttackName: 'Avalanche Boulder Quake',
+    weaknessHint: 'Time a Jump right as the quake triggers to avoid stagger and counter-boost!',
   },
   {
     id: 'boss_phantom',
@@ -171,6 +183,8 @@ export const MOUNTAIN_BOSSES: MountainBossDef[] = [
     rewardTokens: 2,
     trophyName: 'Twin-Edge Emblem',
     introQuote: 'Only cowards stay on the groomed trail!',
+    signatureAttackName: 'Sawblade Trap Line',
+    weaknessHint: 'Use Overdrive or Vehicle Ability across her razor trap to shatter blades & slow her!',
   },
   {
     id: 'boss_king',
@@ -189,6 +203,8 @@ export const MOUNTAIN_BOSSES: MountainBossDef[] = [
     rewardTokens: 2,
     trophyName: 'Sovereign Halo Crown',
     introQuote: 'Show me your Legendary build on the 2.2 km descent!',
+    signatureAttackName: 'Zero-G Plasma Barrage',
+    weaknessHint: 'Evade plasma rings or trigger your Ability near Zero to overload his hover core!',
   },
 ];
 
@@ -259,7 +275,10 @@ export const AI_PROFILES: AiRacerProfile[] = [
   },
 ];
 
-function profileToEffectiveRide(profile: AiRacerProfile): EffectiveRideStats {
+function profileToEffectiveRide(
+  profile: AiRacerProfile,
+  adaptiveMult = 1.0,
+): EffectiveRideStats {
   const base = RIDES[profile.rideId] ?? RIDES.wooden_sled;
   const lv: EvolutionLevel = profile.evolutionLevel ?? 1;
   const upg = {
@@ -269,8 +288,8 @@ function profileToEffectiveRide(profile: AiRacerProfile): EffectiveRideStats {
   const eff = computeEffectiveRideStats(base, upg, lv);
   return {
     ...eff,
-    maxSpeed: eff.maxSpeed * profile.skillFactor,
-    accelBoost: eff.accelBoost * profile.skillFactor,
+    maxSpeed: eff.maxSpeed * profile.skillFactor * adaptiveMult,
+    accelBoost: eff.accelBoost * profile.skillFactor * adaptiveMult,
   };
 }
 
@@ -299,6 +318,8 @@ export function createInitialAiRacers(): AiRacerState[] {
 export function createRaceRoster(
   mode: RaceMode,
   bossId?: BossId | null,
+  roomSnapshot?: NetRoomSnapshot | null,
+  localClientId?: string | null,
 ): AiRacerState[] {
   if (mode === 'boss') {
     const boss = getMountainBoss(bossId);
@@ -332,7 +353,253 @@ export function createRaceRoster(
     return spawnAiFromProfiles([bossProfile, ...escorts]);
   }
 
-  return spawnAiFromProfiles(AI_PROFILES);
+  const remoteMembers =
+    mode === 'pack' && roomSnapshot
+      ? roomSnapshot.members.filter((m) => m.clientId !== localClientId)
+      : [];
+
+  if (remoteMembers.length === 0) {
+    return spawnAiFromProfiles(AI_PROFILES);
+  }
+
+  const packCapacity = Math.max(5, Math.min(10, roomSnapshot?.settings.maxPlayers ?? 8));
+  const aiCountNeeded = Math.max(0, packCapacity - 1 - remoteMembers.length);
+
+  const peerProfiles: AiRacerProfile[] = remoteMembers.map((peer, idx) => {
+    const validRide = (RIDES[peer.rideId as RideId] ? peer.rideId : 'wooden_sled') as RideId;
+    const outfit = RIDER_OUTFITS[peer.outfitId as RiderOutfitId] ?? RIDER_OUTFITS.cobalt;
+    const evo = Math.max(1, Math.min(6, peer.evolutionLevel)) as EvolutionLevel;
+    return {
+      id: `net_${peer.clientId}`,
+      name: peer.name,
+      rideId: validRide,
+      behaviorClass: 'tactical',
+      jacketColor: outfit.jacketColor,
+      beanieColor: outfit.beanieColor,
+      skillFactor: 1.0,
+      shortcutPreference: 0.5,
+      startOffsetX: (idx % 2 === 0 ? -1 : 1) * (2.6 + Math.floor(idx / 2) * 2.2),
+      evolutionLevel: evo,
+      isLanPeer: true,
+      netClientId: peer.clientId,
+    } as AiRacerProfile & { isLanPeer?: boolean; netClientId?: string };
+  });
+
+  const aiSlice = AI_PROFILES.slice(0, aiCountNeeded);
+  return spawnAiFromProfiles([...peerProfiles, ...aiSlice]);
+}
+
+export function createBossEncounterRuntime(bossId: BossId): BossEncounterRuntime {
+  return {
+    bossId,
+    phase: 1,
+    hp: 100,
+    maxHp: 100,
+    armorBroken: false,
+    countersLanded: 0,
+    introTimer: 2.4,
+    attackCooldown: 3.8,
+    vulnerableTimer: 0,
+    telegraphAlert: '',
+    weaknessCounterAlert: '',
+    counterAlertTimer: 0,
+    hazards: [],
+  };
+}
+
+function bossHazardKindForBoss(bossId: BossId): BossHazardKind {
+  switch (bossId) {
+    case 'boss_baron':
+      return 'mortar_ring';
+    case 'boss_queen':
+      return 'ice_lance';
+    case 'boss_yeti':
+      return 'boulder_quake';
+    case 'boss_phantom':
+      return 'sawblade_line';
+    case 'boss_king':
+    default:
+      return 'plasma_orb';
+  }
+}
+
+export interface BossStepEvents {
+  telegraphStarted: boolean;
+  bossPhase2Triggered: boolean;
+  hazardHitPlayer: boolean;
+  bossWeaknessCountered: boolean;
+  bossArmorBroken: boolean;
+}
+
+function applyBossHpDamage(
+  runtime: BossEncounterRuntime,
+  bossMeta: MountainBossDef,
+  dmg: number,
+  out: BossStepEvents,
+): void {
+  if (runtime.armorBroken) return;
+  runtime.countersLanded += 1;
+  runtime.hp = Math.max(0, runtime.hp - dmg);
+  if (runtime.hp <= 0) {
+    runtime.armorBroken = true;
+    runtime.vulnerableTimer = Math.max(runtime.vulnerableTimer, 4.5);
+    out.bossArmorBroken = true;
+    runtime.weaknessCounterAlert = `ARMOR SHATTERED! ${bossMeta.name} OVERLOADED!`;
+    runtime.counterAlertTimer = 3.2;
+  }
+}
+
+export function stepBossEncounter(
+  runtime: BossEncounterRuntime,
+  player: PhysicsState,
+  aiRacers: AiRacerState[],
+  dt: number,
+): BossStepEvents {
+  const out: BossStepEvents = {
+    telegraphStarted: false,
+    bossPhase2Triggered: false,
+    hazardHitPlayer: false,
+    bossWeaknessCountered: false,
+    bossArmorBroken: false,
+  };
+  const boss = aiRacers.find((a) => a.profile.isBoss);
+  if (!boss || player.finished || boss.physics.finished) return out;
+
+  const bossMeta = getMountainBoss(runtime.bossId);
+
+  if (runtime.introTimer > 0) {
+    runtime.introTimer = Math.max(0, runtime.introTimer - dt);
+  }
+  if (runtime.counterAlertTimer > 0) {
+    runtime.counterAlertTimer = Math.max(0, runtime.counterAlertTimer - dt);
+    if (runtime.counterAlertTimer <= 0) {
+      runtime.weaknessCounterAlert = '';
+    }
+  }
+  if (runtime.vulnerableTimer > 0) {
+    runtime.vulnerableTimer = Math.max(0, runtime.vulnerableTimer - dt);
+  }
+
+  // Phase 2 triggers past 55% descent OR when Boss HP drops below 50%
+  const maxProgress = Math.max(
+    player.distanceDownhill / COURSE_LENGTH,
+    boss.physics.distanceDownhill / COURSE_LENGTH,
+  );
+  if (runtime.phase === 1 && (maxProgress >= 0.55 || runtime.hp <= runtime.maxHp * 0.5)) {
+    runtime.phase = 2;
+    out.bossPhase2Triggered = true;
+    runtime.weaknessCounterAlert = `${bossMeta.name} ENRAGED — PHASE 2!`;
+    runtime.counterAlertTimer = 3.2;
+    boss.physics.boostTimer = Math.max(boss.physics.boostTimer, 2.2);
+    boss.physics.activeBoostType = 'hyper_boost';
+  }
+
+  // Direct Ability / Shockwave Surge close-quarters Boss HP counter
+  if (
+    (player.shockwaveTimer > 1.2 || player.abilityTimer > 0) &&
+    runtime.vulnerableTimer <= 0 &&
+    Math.hypot(player.x - boss.physics.x, player.z - boss.physics.z) < 16
+  ) {
+    runtime.vulnerableTimer = 2.1;
+    out.bossWeaknessCountered = true;
+    player.score += 150;
+    runtime.weaknessCounterAlert = `SURGE STRIKE! -26 Boss Armor`;
+    runtime.counterAlertTimer = 2.4;
+    applyBossHpDamage(runtime, bossMeta, 26, out);
+  }
+
+  // Spawn telegraphed boss attack ahead of player
+  runtime.attackCooldown -= dt;
+  if (runtime.attackCooldown <= 0 && player.z > COURSE_FINISH_Z + 90) {
+    runtime.attackCooldown = runtime.phase === 2 ? 4.4 : 6.2;
+    const count = runtime.phase === 2 ? 2 : 1;
+    const kind = bossHazardKindForBoss(runtime.bossId);
+    for (let k = 0; k < count; k++) {
+      const aheadDist = 28 + k * 18;
+      const targetZ = Math.max(COURSE_FINISH_Z + 30, player.z - aheadDist);
+      const laneJitter = k === 0 ? 0 : (Math.random() > 0.5 ? 6.5 : -6.5);
+      const targetX = player.x * 0.55 + trailCenterX(targetZ) * 0.45 + laneJitter;
+      runtime.hazards.push({
+        id: `bh_${Math.round(player.elapsedTime * 100)}_${k}`,
+        kind,
+        x: targetX,
+        z: targetZ,
+        radius: kind === 'boulder_quake' ? 5.2 : 4.2,
+        telegraphTimer: 1.45,
+        maxTelegraph: 1.45,
+        activeTimer: 1.6,
+        triggered: false,
+      });
+    }
+    runtime.telegraphAlert = `${bossMeta.name}: ${bossMeta.signatureAttackName}!`;
+    out.telegraphStarted = true;
+  }
+
+  // Step hazards & check counter-play or impact
+  const keep: BossEncounterRuntime['hazards'] = [];
+  for (const h of runtime.hazards) {
+    if (h.telegraphTimer > 0) {
+      h.telegraphTimer = Math.max(0, h.telegraphTimer - dt);
+      keep.push(h);
+      continue;
+    }
+
+    h.activeTimer -= dt;
+    const distXZ = Math.hypot(player.x - h.x, player.z - h.z);
+    if (!h.triggered && distXZ <= h.radius + 1.1) {
+      const airAvoid = !player.grounded && player.y - groundHeightAt(player.x, player.z) > 1.35;
+      const shieldCounter = player.overdriveTimer > 0 || player.abilityTimer > 0;
+      if (shieldCounter || airAvoid) {
+        // Boss weakness countered cleanly -> damages Boss HP & staggers!
+        h.triggered = true;
+        runtime.vulnerableTimer = 2.6;
+        out.bossWeaknessCountered = true;
+        player.score += 180;
+        player.boostEnergy = Math.min(player.maxBoostEnergy, player.boostEnergy + 35);
+        const dirX = -Math.sin(player.yaw);
+        const dirZ = -Math.cos(player.yaw);
+        player.vx += dirX * 7.5;
+        player.vz += dirZ * 7.5;
+        runtime.weaknessCounterAlert = airAvoid
+          ? `VAULT COUNTER! ${bossMeta.name} -34 Armor`
+          : `ARMOR COUNTER! ${bossMeta.name} -34 Armor`;
+        runtime.counterAlertTimer = 2.8;
+        applyBossHpDamage(runtime, bossMeta, 34, out);
+      } else {
+        // Boss hazard hits player: speed jolt & lateral knock
+        h.triggered = true;
+        out.hazardHitPlayer = true;
+        player.vx *= 0.65;
+        player.vz *= 0.68;
+        player.vy = Math.max(player.vy, 4.2);
+        player.grounded = false;
+        player.boostTimer = 0;
+        runtime.weaknessCounterAlert = `Hit by ${bossMeta.signatureAttackName}!`;
+        runtime.counterAlertTimer = 2.0;
+      }
+    } else if (!h.triggered && player.z < h.z - 12 && distXZ < 18) {
+      // Clean slipstream dodge reward when curving wide past hazard
+      h.triggered = true;
+      out.bossWeaknessCountered = true;
+      runtime.vulnerableTimer = Math.max(runtime.vulnerableTimer, 1.5);
+      player.score += 120;
+      player.boostEnergy = Math.min(player.maxBoostEnergy, player.boostEnergy + 20);
+      runtime.weaknessCounterAlert = `SLIPSTREAM COUNTER! -22 Boss Armor`;
+      runtime.counterAlertTimer = 2.0;
+      applyBossHpDamage(runtime, bossMeta, 22, out);
+    }
+
+    if (h.activeTimer > 0 && h.z < player.z + 35) {
+      keep.push(h);
+    }
+  }
+  runtime.hazards = keep;
+
+  if (runtime.hazards.every((h) => h.telegraphTimer <= 0)) {
+    runtime.telegraphAlert = '';
+  }
+
+  return out;
 }
 
 function normalizeAngle(rad: number): number {
@@ -342,14 +609,60 @@ function normalizeAngle(rad: number): number {
   return a;
 }
 
+export function applyRemotePackTelemetry(
+  racers: AiRacerState[],
+  telemetry: Record<string, NetCombatantTelemetry>,
+  localClientId?: string | null,
+): void {
+  for (const [cid, t] of Object.entries(telemetry)) {
+    if (localClientId && cid === localClientId) continue;
+    const racer = racers.find((a) => a.profile.id === `net_${cid}`);
+    if (!racer) continue;
+    const p = racer.physics;
+    p.x += (t.x - p.x) * 0.65;
+    p.y += (t.y - p.y) * 0.65;
+    p.z += (t.z - p.z) * 0.65;
+    p.vx = t.vx;
+    p.vy = t.vy;
+    p.vz = t.vz;
+    p.yaw = t.yaw;
+    p.pitch = t.pitch;
+    p.roll = t.roll;
+    p.grounded = t.grounded;
+    p.manualBoostActive = t.manualBoostActive;
+    if (t.progress !== undefined) {
+      p.distanceDownhill = Math.max(p.distanceDownhill, t.progress * COURSE_LENGTH);
+    } else {
+      p.distanceDownhill = Math.max(0, -p.z - 2);
+    }
+    if (t.elapsedTime !== undefined) p.elapsedTime = t.elapsedTime;
+    if (t.finished) {
+      p.finished = true;
+      if (racer.finishTime === null) {
+        racer.finishTime = t.elapsedTime ?? p.elapsedTime;
+      }
+    }
+  }
+}
+
 export function stepAiRacers(
   racers: AiRacerState[],
   dt: number,
   playerPhysics?: PhysicsState,
+  bossRuntime?: BossEncounterRuntime,
 ): void {
   for (let i = 0; i < racers.length; i++) {
     const ai = racers[i];
     const p = ai.physics;
+    // Skip local AI autopilot for live Wi-Fi human peers
+    if ((ai.profile as AiRacerProfile & { isLanPeer?: boolean }).isLanPeer) {
+      if (!p.finished) {
+        p.x += p.vx * dt * 0.35;
+        p.z += p.vz * dt * 0.35;
+        p.y = Math.max(groundHeightAt(p.x, p.z), p.y);
+      }
+      continue;
+    }
     const classMeta = AI_BEHAVIOR_CLASSES[ai.profile.behaviorClass] ?? AI_BEHAVIOR_CLASSES.tactical;
 
     if (p.finished) {
@@ -370,7 +683,6 @@ export function stepAiRacers(
     const lookZ = p.z - 16;
     let targetX = trailCenterX(lookZ) + ai.targetLaneOffset;
 
-    // Enforcer class drifts slightly toward player's lane when ahead and close
     if (
       playerPhysics &&
       classMeta.aggression >= 0.7 &&
@@ -380,7 +692,6 @@ export function stepAiRacers(
       targetX = targetX * 0.45 + playerPhysics.x * 0.55;
     }
 
-    // Check if entering or inside a shortcut branch
     const shortcutChance = Math.max(ai.profile.shortcutPreference, classMeta.shortcutBias);
     for (let s = 0; s < COURSE_SHORTCUTS.length; s++) {
       const b = COURSE_SHORTCUTS[s];
@@ -393,7 +704,6 @@ export function stepAiRacers(
       }
     }
 
-    // Tricksters hunt ramps; Speedsters/Tacticals hunt boosters
     let pickedFeature = false;
     if (ai.profile.behaviorClass === 'trickster' || ai.profile.behaviorClass === 'chaotic') {
       for (let rIdx = 0; rIdx < COURSE_RAMPS.length; rIdx++) {
@@ -433,7 +743,6 @@ export function stepAiRacers(
       }
     }
 
-    // Obstacle avoidance ray check ahead
     for (let oIdx = 0; oIdx < COURSE_OBSTACLES.length; oIdx++) {
       const obs = COURSE_OBSTACLES[oIdx];
       if (obs.z < p.z && obs.z > p.z - 18) {
@@ -474,7 +783,22 @@ export function stepAiRacers(
       recoverPressed: p.ragdollTimer > 0 && p.ragdollTimer < 0.5,
     };
 
-    const scaledRide = profileToEffectiveRide(ai.profile);
+    // Subtle fair adaptive pacing (+-5% max; slowed significantly when staggered or armor shattered!)
+    let adaptiveMult = 1.0;
+    if (playerPhysics) {
+      const gap = playerPhysics.distanceDownhill - p.distanceDownhill; // + means player ahead
+      if (gap > 45) adaptiveMult = 1.05;
+      else if (gap < -55) adaptiveMult = 0.94;
+    }
+    if (ai.profile.isBoss && bossRuntime) {
+      if (bossRuntime.armorBroken) {
+        adaptiveMult *= 0.62;
+      } else if (bossRuntime.vulnerableTimer > 0) {
+        adaptiveMult *= 0.74;
+      }
+    }
+
+    const scaledRide = profileToEffectiveRide(ai.profile, adaptiveMult);
     stepSledPhysics(p, input, scaledRide, dt);
     if (p.finished && ai.finishTime === null) {
       ai.finishTime = p.elapsedTime;
@@ -482,9 +806,6 @@ export function stepAiRacers(
   }
 }
 
-/**
- * Resolves soft physical sled-to-sled bumps and shockwave_pulse knockbacks.
- */
 export function resolveRacerCollisions(
   player: PhysicsState,
   aiRacers: AiRacerState[],
@@ -492,7 +813,6 @@ export function resolveRacerCollisions(
   const minDist = 1.45;
   let bumpIntensity = 0;
 
-  // Shockwave pulse radial knockback while shockwaveTimer is freshly active
   if (player.shockwaveTimer > 1.25) {
     for (const ai of aiRacers) {
       const ap = ai.physics;
@@ -551,7 +871,6 @@ export function computeBossGapMeters(
 ): number | null {
   const boss = aiRacers.find((a) => a.profile.isBoss);
   if (!boss) return null;
-  // Positive = player is further downhill than boss
   return Math.round(player.distanceDownhill - boss.physics.distanceDownhill);
 }
 
@@ -559,11 +878,12 @@ export function computeStandings(
   player: PhysicsState,
   playerRideId: RideId,
   aiRacers: AiRacerState[],
+  playerName = 'Pip (You)',
 ): RacerStanding[] {
   const entries: Omit<RacerStanding, 'place'>[] = [
     {
       id: 'player',
-      name: 'Pip (You)',
+      name: playerName,
       rideId: playerRideId,
       isPlayer: true,
       finishTime: player.finished ? player.elapsedTime : null,
@@ -575,6 +895,7 @@ export function computeStandings(
       rideId: ai.profile.rideId,
       behaviorClass: ai.profile.behaviorClass,
       isBoss: ai.profile.isBoss,
+      isLanPeer: (ai.profile as AiRacerProfile & { isLanPeer?: boolean }).isLanPeer,
       isPlayer: false,
       finishTime: ai.finishTime,
       progress: Math.max(0, Math.min(1, ai.physics.distanceDownhill / COURSE_LENGTH)),
