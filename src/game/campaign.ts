@@ -301,7 +301,7 @@ function bestStarsForEvent(event: CampaignEvent, summary: RunSummary | SnowdownM
     return result.victory ? 3 : result.place <= 3 ? 1 : 0;
   }
   const result = summary as RunSummary;
-  if (event.kind === 'champion') return result.bossDefeated ? 3 : result.place <= 3 ? 1 : 0;
+  if (event.kind === 'champion') return result.bossDefeated ? 3 : 0;
   if (event.kind === 'trick') {
     const target = event.target ?? 600;
     return result.stuntScore >= target * 2 ? 3 : result.stuntScore >= target * 1.5 ? 2 : result.stuntScore >= target ? 1 : 0;
@@ -310,7 +310,7 @@ function bestStarsForEvent(event: CampaignEvent, summary: RunSummary | SnowdownM
     const target = event.target ?? 150;
     return result.clearTime <= target * 0.8 ? 3 : result.clearTime <= target * 0.9 ? 2 : result.clearTime <= target ? 1 : 0;
   }
-  return result.place === 1 ? 3 : result.place <= 3 ? 2 : 1;
+  return result.place === 1 ? 3 : result.place <= 3 ? 2 : 0;
 }
 
 function updateChallenges(career: CareerProgress, deltas: Record<ChallengeMetric, number>): CareerProgress {
@@ -337,11 +337,6 @@ function unlockAchievements(career: CareerProgress): { career: CareerProgress; i
   return { career: { ...career, achievementIds: [...career.achievementIds, ...ids] }, ids, xp: ids.length * 75, coins: ids.length * 50 };
 }
 
-function rewardForRun(summary: RunSummary): { xp: number; coins: number } {
-  const xp = 15 + (summary.place === 1 ? 25 : summary.place <= 3 ? 10 : 0) + Math.min(40, Math.floor(summary.stuntScore / 100));
-  return { xp, coins: 0 };
-}
-
 export function applyCareerRun(
   source: CareerProgress,
   summary: RunSummary,
@@ -349,9 +344,8 @@ export function applyCareerRun(
   now = new Date(),
 ): CareerRewardResult {
   let career = sanitizeCareerProgress(source, now);
-  const base = rewardForRun(summary);
-  let xpEarned = base.xp;
-  let coinsEarned = base.coins;
+  let xpEarned = 0;
+  let coinsEarned = 0;
   let newStars = 0;
 
   const stats: CareerStats = {
@@ -417,7 +411,7 @@ export function applyCareerSnowdown(
       snowdownWins: previousStats.snowdownWins + (result.victory ? 1 : 0),
     },
   };
-  let xpEarned = 25 + (result.victory ? 50 : 0);
+  let xpEarned = 0;
   let coinsEarned = 0;
   let newStars = 0;
   if (eventId) {
