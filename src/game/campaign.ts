@@ -224,8 +224,8 @@ export function sanitizeCareerProgress(raw?: Partial<CareerProgress> | null, now
   }
   const currentDay = dailyKey(now);
   const currentWeek = weeklyKey(now);
-  const daily = raw.dailyPeriod === currentDay ? raw.dailyChallenges : undefined;
-  const weekly = raw.weeklyPeriod === currentWeek ? raw.weeklyChallenges : undefined;
+  const daily = raw.dailyPeriod === currentDay && Array.isArray(raw.dailyChallenges) ? raw.dailyChallenges : undefined;
+  const weekly = raw.weeklyPeriod === currentWeek && Array.isArray(raw.weeklyChallenges) ? raw.weeklyChallenges : undefined;
   const validAchievementIds = Array.isArray(raw.achievementIds)
     ? raw.achievementIds.filter((id): id is string => typeof id === 'string' && ACHIEVEMENT_IDS.has(id))
     : [];
@@ -310,6 +310,7 @@ function bestStarsForEvent(event: CampaignEvent, summary: RunSummary | SnowdownM
     const target = event.target ?? 150;
     return result.clearTime <= target * 0.8 ? 3 : result.clearTime <= target * 0.9 ? 2 : result.clearTime <= target ? 1 : 0;
   }
+  if (event.id === 'ws_final_run') return result.place === 1 ? 3 : 0;
   return result.place === 1 ? 3 : result.place <= 3 ? 2 : 0;
 }
 
