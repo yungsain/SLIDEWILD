@@ -1,3 +1,5 @@
+import { createCareerProgress, sanitizeCareerProgress } from './campaign';
+import type { CareerProgress } from './campaign';
 import {
   ChallengeDef,
   GameSettings,
@@ -123,6 +125,7 @@ export interface PlayerSaveData {
   bossTrophies: string[];
   settings: GameSettings;
   snowdown?: SnowdownCareerStats;
+  career: CareerProgress;
 }
 
 const STORAGE_SAVE_KEY = 'sw_save_v2';
@@ -316,6 +319,7 @@ export function getDefaultSaveData(): PlayerSaveData {
     bossTrophies: [],
     settings: { ...DEFAULT_SETTINGS },
     snowdown: getDefaultSnowdownStats(),
+    career: createCareerProgress(),
   };
   return applyFreeAccessToSave(base);
 }
@@ -393,6 +397,7 @@ export function loadPlayerSave(): PlayerSaveData {
         bossTrophies: Array.isArray(parsed.bossTrophies) ? parsed.bossTrophies : [],
         settings: sanitizeSettings(parsed.settings),
         snowdown: sanitizeSnowdownStats(parsed.snowdown),
+        career: sanitizeCareerProgress(parsed.career),
       };
       return applyFreeAccessToSave(loaded);
     }
