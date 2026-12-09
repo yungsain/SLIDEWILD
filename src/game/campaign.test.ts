@@ -71,6 +71,7 @@ test('campaign rewards are one-time and replaying a completed event cannot farm 
   const now = new Date('2026-12-09T12:00:00.000Z');
   const first = applyCareerRun(createCareerProgress(now), run(), 'fv_opening_run', now);
   assert.equal(first.newStars, 3);
+  assert.ok(first.career.reputation > 0);
   assert.ok(first.xpEarned > 0);
   assert.ok(first.coinsEarned > 0);
 
