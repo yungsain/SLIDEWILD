@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
+import { CampaignHub } from './components/CampaignHub';
 import { GarageModal } from './components/GarageModal';
 import { SnowdownLobbyModal } from './components/SnowdownLobbyModal';
 import { UnityKitModal } from './components/UnityKitModal';
 import { getMountainBoss } from './game/ai';
+import { CAMPAIGN_EVENTS, applyCareerRun, applyCareerSnowdown, claimCareerChallenge, isCampaignEventUnlocked, sanitizeCareerProgress } from './game/campaign';
 import { RIDES, canUnlockRide } from './game/physics';
 import {
   INFINITE_CURRENCY_AMOUNT,
@@ -123,6 +125,8 @@ export default function App() {
   const [challengesOpen, setChallengesOpen] = useState(false);
   const [garageOpen, setGarageOpen] = useState(false);
   const [snowdownLobbyOpen, setSnowdownLobbyOpen] = useState(false);
+  const [campaignOpen, setCampaignOpen] = useState(false);
+  const [activeCampaignEventId, setActiveCampaignEventId] = useState<string | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
@@ -459,6 +463,8 @@ export default function App() {
   );
 
   const handleStartGame = useCallback(() => {
+    setActiveCampaignEventId(null);
+    setCampaignOpen(false);
     setChallengesOpen(false);
     setGarageOpen(false);
     setSnowdownLobbyOpen(false);
@@ -468,6 +474,37 @@ export default function App() {
     document.body.dataset.state = 'playing';
     setGameState('playing');
   }, []);
+
+  const handleStartCampaignEvent = useCallback((eventId: string) => {
+    const event = CAMPAIGN_EVENTS.find((item) => item.id === eventId);
+    if (!event || !isCampaignEventUnlocked(saveData.career, eventId)) return;
+    setActiveCampaignEventId(eventId);
+    setRaceMode(event.kind === 'snowdown' ? 'snowdown' : event.kind === 'champion' ? 'boss' : 'pack');
+    if (event.bossId) setSelectedBossId(event.bossId);
+    setCampaignOpen(false);
+    setRunSummary(null);
+    setSnowdownResult(null);
+    setRunNonce((n) => n + 1);
+    document.body.dataset.state = 'playing';
+    setGameState('playing');
+  }, [saveData.career]);
+
+  const handleOpenCampaign = useCallback(() => {
+    updateSave((prev) => ({ ...prev, career: sanitizeCareerProgress(prev.career) }));
+    setCampaignOpen(true);
+  }, [updateSave]);
+
+  const handleClaimCareerChallenge = useCallback((period: 'daily' | 'weekly', challengeId: string) => {
+    updateSave((prev) => {
+      const claimed = claimCareerChallenge(prev.career, period, challengeId);
+      if (!claimed) return prev;
+      return {
+        ...prev,
+        career: claimed.career,
+        totalCoins: prev.totalCoins + claimed.coins,
+      };
+    });
+  }, [updateSave]);
 
   const handleRestartRun = useCallback(() => {
     setRunSummary(null);
@@ -494,7 +531,13 @@ export default function App() {
   }, []);
 
   const handleSnowdownFinish = useCallback((result: SnowdownMatchResult) => {
-    setSnowdownResult(result);
+    const careerReward = applyCareerSnowdown(saveData.career, result, activeCampaignEventId);
+    setSnowdownResult({
+      ...result,
+      careerXpReward: careerReward.xpEarned,
+      campaignStars: careerReward.newStars,
+      newlyUnlockedAchievements: careerReward.newlyUnlockedAchievements,
+    });
     setGameState('gameover');
     document.body.dataset.state = 'gameover';
     updateSave((prev) => {
@@ -505,7 +548,8 @@ export default function App() {
           : Math.max(currSd.bestSurvivalTime, result.survivalTime);
       return {
         ...prev,
-        totalCoins: prev.totalCoins + result.rewardCoins,
+        totalCoins: prev.totalCoins + result.rewardCoins + careerReward.coinsEarned,
+        career: applyCareerSnowdown(prev.career, result, activeCampaignEventId).career,
         snowdown: {
           ...currSd,
           matchesPlayed: currSd.matchesPlayed + 1,
@@ -515,7 +559,7 @@ export default function App() {
         },
       };
     });
-  }, [updateSave]);
+  }, [updateSave, saveData.career, activeCampaignEventId]);
 
   const handleRunFinish = useCallback((summary: RunSummary) => {
     setSaveData((prev) => {
@@ -537,7 +581,8 @@ export default function App() {
         }
       }
 
-      const totalCoinsReward = summary.totalCoinsReward + challengeBonus + bossCoinBonus;
+      const careerReward = applyCareerRun(prev.career, summary, activeCampaignEventId);
+      const totalCoinsReward = summary.totalCoinsReward + challengeBonus + bossCoinBonus + careerReward.coinsEarned;
       const coresGain = (summary.energyCoresReward ?? 1) + bossCoreBonus;
       const tokensGain = (summary.legendTokensReward ?? 0) + bossTokenBonus;
 
@@ -547,6 +592,9 @@ export default function App() {
         totalCoinsReward,
         energyCoresReward: coresGain,
         legendTokensReward: tokensGain,
+        careerXpReward: careerReward.xpEarned,
+        campaignStars: careerReward.newStars,
+        newlyUnlockedAchievements: careerReward.newlyUnlockedAchievements,
       };
 
       setRunSummary(enrichedSummary);
@@ -556,6 +604,7 @@ export default function App() {
       const nextSave = applyFreeAccessToSave({
         ...prev,
         bestTime: summary.bestTime,
+        career: careerReward.career,
         totalCoins: prev.totalCoins + totalCoinsReward,
         energyCores: prev.energyCores + coresGain,
         legendTokens: TEST_FREE_ALL_MODE
@@ -570,10 +619,15 @@ export default function App() {
       persistPlayerSave(nextSave);
       return nextSave;
     });
-  }, []);
+  }, [activeCampaignEventId]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (campaignOpen) {
+        if (e.code === 'Escape') setCampaignOpen(false);
+        return;
+      }
+
       if (unityKitOpen) {
         if (e.code === 'Escape') {
           setUnityKitOpen(false);
@@ -625,6 +679,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     gameState,
+    campaignOpen,
     unityKitOpen,
     garageOpen,
     snowdownLobbyOpen,
@@ -704,7 +759,17 @@ export default function App() {
         onToggleMute={() => setMuted((m) => !m)}
         onToggleTouchControls={() => setShowTouchControls((v) => !v)}
         onOpenUnityKit={() => setUnityKitOpen(true)}
+        onOpenCampaign={handleOpenCampaign}
       />
+
+      {campaignOpen && (
+        <CampaignHub
+          career={saveData.career}
+          onClose={() => setCampaignOpen(false)}
+          onStartEvent={handleStartCampaignEvent}
+          onClaimChallenge={handleClaimCareerChallenge}
+        />
+      )}
 
       <SnowdownLobbyModal
         open={snowdownLobbyOpen}
