@@ -6,7 +6,7 @@ A physics-driven alpine sledding game built with React, TypeScript, Three.js, an
 
 The career hub adds four ordered campaign regions: Frozen Valley, Icebreaker Canyon, Blizzard Peaks, and Wild Summit. Events reuse the current mountain course, boss roster, and Snowdown arena; this phase does not claim four new environments have been built.
 
-Players earn event medals, one-time campaign rewards, XP, levels, achievements, and daily and weekly challenge rewards. Campaign progress is saved alongside existing player data, with defaults for older save files.
+Players earn event medals, one-time campaign rewards, XP, levels, reputation, achievements, and daily and weekly challenge rewards. Campaign progress is saved alongside existing player data, with defaults for older save files.
 
 ## Run locally
 
