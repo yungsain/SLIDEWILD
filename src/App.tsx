@@ -515,6 +515,8 @@ export default function App() {
   }, []);
 
   const handleReturnToTitle = useCallback(() => {
+    setActiveCampaignEventId(null);
+    setCampaignOpen(false);
     setRunSummary(null);
     setSnowdownResult(null);
     setRunNonce((n) => n + 1);
@@ -541,6 +543,7 @@ export default function App() {
     setGameState('gameover');
     document.body.dataset.state = 'gameover';
     updateSave((prev) => {
+      const latestCareerReward = applyCareerSnowdown(prev.career, result, activeCampaignEventId);
       const currSd = prev.snowdown ?? getDefaultSnowdownStats();
       const nextBestSurvival =
         currSd.bestSurvivalTime === null
@@ -548,8 +551,8 @@ export default function App() {
           : Math.max(currSd.bestSurvivalTime, result.survivalTime);
       return {
         ...prev,
-        totalCoins: prev.totalCoins + result.rewardCoins + careerReward.coinsEarned,
-        career: applyCareerSnowdown(prev.career, result, activeCampaignEventId).career,
+        totalCoins: prev.totalCoins + result.rewardCoins + latestCareerReward.coinsEarned,
+        career: latestCareerReward.career,
         snowdown: {
           ...currSd,
           matchesPlayed: currSd.matchesPlayed + 1,
