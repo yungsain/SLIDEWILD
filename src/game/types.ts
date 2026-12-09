@@ -397,6 +397,9 @@ export interface RunSummary {
   totalCoinsReward: number;
   energyCoresReward?: number;
   legendTokensReward?: number;
+  careerXpReward?: number;
+  campaignStars?: number;
+  newlyUnlockedAchievements?: string[];
 }
 
 export type SnowdownRuleset = 'last_rider' | 'armor_brawl' | 'frostball_frenzy';
@@ -548,6 +551,9 @@ export interface SnowdownMatchResult {
   ruleset: SnowdownRuleset;
   standings: SnowdownStandingRow[];
   rewardCoins: number;
+  careerXpReward?: number;
+  campaignStars?: number;
+  newlyUnlockedAchievements?: string[];
 }
 
 export interface SnowdownCareerStats {
