@@ -521,7 +521,7 @@ export default function App() {
 
   const handleStartCampaignEvent = useCallback((eventId: string) => {
     const event = CAMPAIGN_EVENTS.find((item) => item.id === eventId);
-    if (!event || !isCampaignEventUnlocked(saveData.career, eventId)) return;
+    if (!event || networkRoom || !isCampaignEventUnlocked(saveData.career, eventId)) return;
     setActiveCampaignEventId(eventId);
     setRaceMode(event.kind === 'snowdown' ? 'snowdown' : event.kind === 'champion' ? 'boss' : 'pack');
     if (event.bossId) setSelectedBossId(event.bossId);
@@ -531,7 +531,7 @@ export default function App() {
     setRunNonce((n) => n + 1);
     document.body.dataset.state = 'playing';
     setGameState('playing');
-  }, [saveData.career]);
+  }, [saveData.career, networkRoom]);
 
   const handleOpenCampaign = useCallback(() => {
     updateSave((prev) => ({ ...prev, career: sanitizeCareerProgress(prev.career) }));
@@ -882,6 +882,7 @@ export default function App() {
       {campaignOpen && (
         <CampaignHub
           career={saveData.career}
+          networkRoomActive={Boolean(networkRoom)}
           onClose={() => setCampaignOpen(false)}
           onStartEvent={handleStartCampaignEvent}
           onClaimChallenge={handleClaimCareerChallenge}
