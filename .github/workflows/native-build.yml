@@ -69,7 +69,7 @@ jobs:
           npx cap sync ios
       - name: Build iOS simulator app
         working-directory: mobile/ios
-        run: xcodebuild -workspace App/App.xcworkspace -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
       - name: Package simulator app
         run: ditto -c -k --sequesterRsrc --keepParent mobile/ios/build/Build/Products/Debug-iphonesimulator/App.app slidewild-ios-simulator.zip
       - uses: actions/upload-artifact@v4
