@@ -1027,7 +1027,6 @@ export default function App() {
           onStartMatch={handleStartGame}
           onClose={() => setSnowdownLobbyOpen(false)}
         />
-
       )}
 
       {garageOpen && (
@@ -1049,7 +1048,6 @@ export default function App() {
           onLoadSavedLoadout={handleLoadSavedLoadout}
           onResetLoadout={handleResetLoadout}
         />
-
       )}
 
       {unityKitOpen && (
@@ -1058,7 +1056,7 @@ export default function App() {
           onClose={() => setUnityKitOpen(false)}
         />
       )}
-        </Suspense>
+      </Suspense>
     </main>
   );
 }
