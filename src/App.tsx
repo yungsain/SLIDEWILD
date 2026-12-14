@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
-import { CampaignHub } from './components/CampaignHub';
-import { GarageModal } from './components/GarageModal';
-import { SnowdownLobbyModal } from './components/SnowdownLobbyModal';
-import { UnityKitModal } from './components/UnityKitModal';
+const CampaignHub = lazy(() => import('./components/CampaignHub').then((module) => ({ default: module.CampaignHub })));
+const GarageModal = lazy(() => import('./components/GarageModal').then((module) => ({ default: module.GarageModal })));
+const SnowdownLobbyModal = lazy(() => import('./components/SnowdownLobbyModal').then((module) => ({ default: module.SnowdownLobbyModal })));
+const UnityKitModal = lazy(() => import('./components/UnityKitModal').then((module) => ({ default: module.UnityKitModal })));
 import { getMountainBoss } from './game/ai';
 import { CAMPAIGN_EVENTS, applyCareerRun, applyCareerSnowdown, claimCareerChallenge, isCampaignEventUnlocked, sanitizeCareerProgress } from './game/campaign';
 import { RIDES, canUnlockRide } from './game/physics';
@@ -879,6 +879,7 @@ export default function App() {
         onOpenCampaign={handleOpenCampaign}
       />
 
+      <Suspense fallback={null}>
       {campaignOpen && (
         <CampaignHub
           career={saveData.career}
@@ -929,6 +930,7 @@ export default function App() {
         open={unityKitOpen}
         onClose={() => setUnityKitOpen(false)}
       />
+      </Suspense>
     </main>
   );
 }
