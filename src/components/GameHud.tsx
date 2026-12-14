@@ -82,6 +82,7 @@ interface GameHudProps {
   career: CareerProgress;
   selectedBossId: BossId;
   challengesOpen: boolean;
+  overlayModalOpen?: boolean;
   settings: GameSettings;
   muted: boolean;
   totalCoins: number;
@@ -150,6 +151,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   career,
   selectedBossId,
   challengesOpen,
+  overlayModalOpen = false,
   settings,
   muted,
   totalCoins,
@@ -239,6 +241,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {gameState === 'title' && (
         <div className="relative w-full h-full flex flex-col justify-between p-4 sm:p-6 md:p-9">
           {/* Left-third anchored Title + Garage so right mountain vista stays wide open */}
+          {!overlayModalOpen && !challengesOpen && (
           <div className="max-w-lg max-h-[86vh] overflow-y-auto pr-0.5 pointer-events-auto space-y-3 sm:space-y-3.5">
             {/* Custom inline SVG Alpine Crest & Wordmark */}
             <div className="space-y-2">
@@ -792,13 +795,16 @@ export const GameHud: React.FC<GameHudProps> = ({
               </button>
             </div>
           </div>
+          )}
 
           {/* Flat borderless bottom control hint */}
+          {!overlayModalOpen && !challengesOpen && (
           <div className="text-[11px] sm:text-xs font-medium text-slate-950/85 bg-white/80 px-3 py-1.5 rounded-lg w-fit">
             {raceMode === 'snowdown'
               ? 'W/S Drive · A/D Steer · F Bolt · G/RMB Cryo Lance · Q Nova · X Special · V Super · B Block · C Dodge · Tab Lock'
               : 'W/↑ Tuck · S/↓ Brake · Shift/E Nitro · X Vehicle Special · A/D Carve · Space Jump & Flip · R Recover · P Pause'}
           </div>
+          )}
 
           {/* MOUNTAIN CHALLENGES MODAL */}
           {challengesOpen && (

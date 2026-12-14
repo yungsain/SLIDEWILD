@@ -85,20 +85,20 @@ export function CampaignHub({ career, networkRoomActive, onClose, onStartEvent, 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 sm:p-6 pointer-events-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/88 backdrop-blur-sm p-3 sm:p-6 pointer-events-auto">
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="campaign-hub-title"
         className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
       >
-        <header className="flex items-start justify-between gap-4 border-b border-slate-700 bg-slate-950/70 p-4 sm:p-5">
-          <div className="min-w-0">
+        <header className="shrink-0 flex items-start justify-between gap-4 border-b border-slate-700 bg-slate-950/80 p-4 sm:p-5">
+          <div className="min-w-0 flex-1">
             <div className="text-[10px] font-black tracking-[0.2em] text-sky-300">SLIDEWILD CAREER</div>
             <h2 id="campaign-hub-title" className="mt-1 font-display text-2xl font-black text-white sm:text-3xl">
               Campaign &amp; Progress
             </h2>
-            <div className="mt-3 flex items-center gap-3">
+            <div className="mt-3 flex flex-wrap items-center gap-2 sm:gap-3">
               <span className="rounded-lg bg-amber-400 px-2.5 py-1 text-xs font-black text-slate-950">LEVEL {level}</span>
               <span className="rounded-lg bg-indigo-500/20 px-2.5 py-1 text-xs font-black text-indigo-200">REP {career.reputation.toLocaleString()}</span>
               <div className="min-w-28 flex-1">
@@ -115,12 +115,12 @@ export function CampaignHub({ career, networkRoomActive, onClose, onStartEvent, 
               </div>
             </div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close campaign hub" className="rounded-lg bg-slate-800 px-3 py-2 text-sm font-bold text-slate-200 hover:bg-slate-700">
+          <button type="button" onClick={onClose} aria-label="Close campaign hub" className="shrink-0 rounded-lg bg-slate-800 px-3 py-2 text-sm font-bold text-slate-200 hover:bg-slate-700">
             Close
           </button>
         </header>
 
-        <nav className="flex gap-1 overflow-x-auto border-b border-slate-700 p-2" aria-label="Career sections">
+        <nav className="shrink-0 flex gap-1 overflow-x-auto border-b border-slate-700 bg-slate-900 px-3 py-2 sm:gap-1.5 sm:px-5 sm:py-2.5" aria-label="Career sections">
           {([
             ['campaign', 'Campaign'],
             ['challenges', 'Challenges'],
@@ -132,7 +132,7 @@ export function CampaignHub({ career, networkRoomActive, onClose, onStartEvent, 
               type="button"
               aria-current={tab === id ? 'page' : undefined}
               onClick={() => setTab(id)}
-              className={`shrink-0 rounded-lg px-3 py-2 text-xs font-bold sm:px-4 ${tab === id ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:bg-slate-800'}`}
+              className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-bold sm:px-4 sm:py-2 ${tab === id ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:bg-slate-800'}`}
             >
               {label}
             </button>

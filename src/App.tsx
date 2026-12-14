@@ -538,6 +538,10 @@ export default function App() {
   }, [saveData.career, networkRoom]);
 
   const handleOpenCampaign = useCallback(() => {
+    setChallengesOpen(false);
+    setGarageOpen(false);
+    setSnowdownLobbyOpen(false);
+    setUnityKitOpen(false);
     updateSave((prev) => ({ ...prev, career: sanitizeCareerProgress(prev.career) }));
     setCampaignOpen(true);
   }, [updateSave]);
@@ -923,6 +927,7 @@ export default function App() {
         career={saveData.career}
         selectedBossId={selectedBossId}
         challengesOpen={challengesOpen}
+        overlayModalOpen={campaignOpen || garageOpen || snowdownLobbyOpen || unityKitOpen}
         settings={saveData.settings}
         muted={muted}
         totalCoins={saveData.totalCoins}
@@ -943,16 +948,40 @@ export default function App() {
         onToggleAutoAscend={handleToggleAutoAscend}
         onSelectBoss={setSelectedBossId}
         onUpdateSettings={handleUpdateSettings}
-        onToggleChallenges={() => setChallengesOpen((v) => !v)}
-        onOpenGarage={() => setGarageOpen(true)}
-        onOpenSnowdownLobby={() => setSnowdownLobbyOpen(true)}
+        onToggleChallenges={() => {
+          setCampaignOpen(false);
+          setGarageOpen(false);
+          setSnowdownLobbyOpen(false);
+          setUnityKitOpen(false);
+          setChallengesOpen((v) => !v);
+        }}
+        onOpenGarage={() => {
+          setCampaignOpen(false);
+          setChallengesOpen(false);
+          setSnowdownLobbyOpen(false);
+          setUnityKitOpen(false);
+          setGarageOpen(true);
+        }}
+        onOpenSnowdownLobby={() => {
+          setCampaignOpen(false);
+          setChallengesOpen(false);
+          setGarageOpen(false);
+          setUnityKitOpen(false);
+          setSnowdownLobbyOpen(true);
+        }}
         onStartGame={handleStartGame}
         onPauseToggle={handlePauseToggle}
         onRestartRun={handleRestartRun}
         onReturnToTitle={handleReturnToTitle}
         onToggleMute={() => setMuted((m) => !m)}
         onToggleTouchControls={() => setShowTouchControls((v) => !v)}
-        onOpenUnityKit={() => setUnityKitOpen(true)}
+        onOpenUnityKit={() => {
+          setCampaignOpen(false);
+          setChallengesOpen(false);
+          setGarageOpen(false);
+          setSnowdownLobbyOpen(false);
+          setUnityKitOpen(true);
+        }}
         onOpenCampaign={handleOpenCampaign}
       />
 
@@ -981,7 +1010,10 @@ export default function App() {
         onUpdatePlayerName={(name) => handleUpdateSettings({ playerName: name })}
         onUpdateSettings={handleUpdateSnowdownSettings}
         onSelectDifficulty={handleSelectDifficulty}
-        onOpenGarage={() => setGarageOpen(true)}
+        onOpenGarage={() => {
+          setSnowdownLobbyOpen(false);
+          setGarageOpen(true);
+        }}
         onStartMatch={handleStartGame}
         onClose={() => setSnowdownLobbyOpen(false)}
       />
