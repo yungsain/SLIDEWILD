@@ -352,6 +352,8 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
+    // Keep gestures on the game surface available to steering while menus retain native scrolling.
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     const handleContextLost = (e: Event) => {
