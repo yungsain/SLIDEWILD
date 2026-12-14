@@ -1027,10 +1027,10 @@ export default function App() {
           onStartMatch={handleStartGame}
           onClose={() => setSnowdownLobbyOpen(false)}
         />
-  
-        )}
-  
-        {garageOpen && (
+
+      )}
+
+      {garageOpen && (
         <GarageModal
           open={garageOpen}
           equippedRideId={rideId}
@@ -1049,15 +1049,15 @@ export default function App() {
           onLoadSavedLoadout={handleLoadSavedLoadout}
           onResetLoadout={handleResetLoadout}
         />
-  
-        )}
-  
-        {unityKitOpen && (
+
+      )}
+
+      {unityKitOpen && (
         <UnityKitModal
           open={unityKitOpen}
           onClose={() => setUnityKitOpen(false)}
         />
-        )}
+      )}
         </Suspense>
     </main>
   );
