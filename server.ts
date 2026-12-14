@@ -266,9 +266,31 @@ export function createSlidewildServer() {
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
+  const allowedOrigins = new Set(
+    (process.env.WS_ALLOWED_ORIGINS ?? '')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+  );
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 8192, perMessageDeflate: false });
 
   server.on('upgrade', (req, socket, head) => {
+    const originHeader = req.headers.origin;
+    if (typeof originHeader === 'string') {
+      try {
+        const origin = new URL(originHeader).origin;
+        const requestOrigin = `https://${req.headers.host}`;
+        const requestHttpOrigin = `http://${req.headers.host}`;
+        if (!allowedOrigins.has(origin) && origin !== requestOrigin && origin !== requestHttpOrigin) {
+          socket.write('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\n');
+          socket.destroy();
+          return;
+        }
+      } catch {
+        socket.destroy();
+        return;
+      }
+    }
     let pathname = '/';
     try {
       pathname = new URL(req.url || '/', 'http://localhost').pathname;
