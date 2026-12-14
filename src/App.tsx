@@ -993,7 +993,23 @@ export default function App() {
         onOpenCampaign={handleOpenCampaign}
       />
 
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          <div
+            className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/60 p-4 backdrop-blur-sm"
+            role="status"
+            aria-live="polite"
+          >
+            <div className="flex items-center gap-3 rounded-2xl border border-cyan-200/20 bg-slate-900/95 px-5 py-4 text-sm font-semibold text-white shadow-2xl">
+              <span
+                aria-hidden="true"
+                className="h-4 w-4 animate-spin rounded-full border-2 border-cyan-300/30 border-t-cyan-300"
+              />
+              Loading screen…
+            </div>
+          </div>
+        }
+      >
       {campaignOpen && (
         <CampaignHub
           career={saveData.career}
