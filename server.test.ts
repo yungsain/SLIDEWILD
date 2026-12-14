@@ -31,7 +31,7 @@ test('server health and WebSocket origin policy work', async () => {
       const timeout = setTimeout(() => reject(new Error('WebSocket origin check timed out')), 3000);
       denied.once('unexpected-response', (_request, res) => {
         clearTimeout(timeout);
-        resolve(res.statusCode);
+        resolve(res.statusCode ?? 0);
       });
       denied.once('open', () => {
         clearTimeout(timeout);
