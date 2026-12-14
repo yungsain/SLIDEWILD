@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Generated Capacitor platform projects and local native dependencies
+mobile/android/
+mobile/ios/
+mobile/node_modules/
