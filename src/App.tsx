@@ -1,9 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
-const CampaignHub = lazy(() => import('./components/CampaignHub').then((module) => ({ default: module.CampaignHub })));
-const GarageModal = lazy(() => import('./components/GarageModal').then((module) => ({ default: module.GarageModal })));
-const SnowdownLobbyModal = lazy(() => import('./components/SnowdownLobbyModal').then((module) => ({ default: module.SnowdownLobbyModal })));
-const UnityKitModal = lazy(() => import('./components/UnityKitModal').then((module) => ({ default: module.UnityKitModal })));
+const CampaignHub = lazy(() =>
+  import('./components/CampaignHub').then((module) => ({ default: module.CampaignHub })),
+);
+const GarageModal = lazy(() =>
+  import('./components/GarageModal').then((module) => ({ default: module.GarageModal })),
+);
+const SnowdownLobbyModal = lazy(() =>
+  import('./components/SnowdownLobbyModal').then((module) => ({ default: module.SnowdownLobbyModal })),
+);
+const UnityKitModal = lazy(() =>
+  import('./components/UnityKitModal').then((module) => ({ default: module.UnityKitModal })),
+);
 import { getMountainBoss } from './game/ai';
 import { CAMPAIGN_EVENTS, applyCareerRun, applyCareerSnowdown, claimCareerChallenge, getPlayerLevel, isCampaignEventUnlocked, sanitizeCareerProgress } from './game/campaign';
 import { isDifficultyTierUnlocked, sanitizeDifficultyTierId } from './game/difficulty';
@@ -997,60 +1005,60 @@ export default function App() {
       )}
 
       {snowdownLobbyOpen && (
-      <SnowdownLobbyModal
-        open={snowdownLobbyOpen}
-        mode={raceMode === 'pack' ? 'pack' : 'snowdown'}
-        rideId={rideId}
-        rideLevel={rideLevels[rideId]}
-        outfitId={saveData.selectedOutfit}
-        playerName={saveData.settings.playerName ?? 'Pip'}
-        difficultyTier={activeDifficultyTier}
-        career={saveData.career}
-        snowdownStats={snowdownStats}
-        networkRoom={networkRoom}
-        networkStatus={networkStatus}
-        onUpdatePlayerName={(name) => handleUpdateSettings({ playerName: name })}
-        onUpdateSettings={handleUpdateSnowdownSettings}
-        onSelectDifficulty={handleSelectDifficulty}
-        onOpenGarage={() => {
-          setSnowdownLobbyOpen(false);
-          setGarageOpen(true);
-        }}
-        onStartMatch={handleStartGame}
-        onClose={() => setSnowdownLobbyOpen(false)}
-      />
-
-      )}
-
-      {garageOpen && (
-      <GarageModal
-        open={garageOpen}
-        equippedRideId={rideId}
-        saveData={saveData}
-        onClose={() => setGarageOpen(false)}
-        onSelectOrUnlockRide={handleSelectOrUnlockRide}
-        onSelectOutfit={handleSelectOrUnlockOutfit}
-        onEvolveRide={handleEvolveRide}
-        onMaxUpgradeRide={handleMaxUpgradeRide}
-        onUpgradeStat={handleUpgradeStat}
-        onUpgradeComponent={handleUpgradeComponent}
-        onEquipComponent={handleEquipComponent}
-        onApplyPreset={handleApplyPreset}
-        onSetPaint={handleSetPaint}
-        onSaveLoadout={handleSaveLoadout}
-        onLoadSavedLoadout={handleLoadSavedLoadout}
-        onResetLoadout={handleResetLoadout}
-      />
-
-      )}
-
-      {unityKitOpen && (
-      <UnityKitModal
-        open={unityKitOpen}
-        onClose={() => setUnityKitOpen(false)}
-      />
-      )}
-      </Suspense>
+        <SnowdownLobbyModal
+          open={snowdownLobbyOpen}
+          mode={raceMode === 'pack' ? 'pack' : 'snowdown'}
+          rideId={rideId}
+          rideLevel={rideLevels[rideId]}
+          outfitId={saveData.selectedOutfit}
+          playerName={saveData.settings.playerName ?? 'Pip'}
+          difficultyTier={activeDifficultyTier}
+          career={saveData.career}
+          snowdownStats={snowdownStats}
+          networkRoom={networkRoom}
+          networkStatus={networkStatus}
+          onUpdatePlayerName={(name) => handleUpdateSettings({ playerName: name })}
+          onUpdateSettings={handleUpdateSnowdownSettings}
+          onSelectDifficulty={handleSelectDifficulty}
+          onOpenGarage={() => {
+            setSnowdownLobbyOpen(false);
+            setGarageOpen(true);
+          }}
+          onStartMatch={handleStartGame}
+          onClose={() => setSnowdownLobbyOpen(false)}
+        />
+  
+        )}
+  
+        {garageOpen && (
+        <GarageModal
+          open={garageOpen}
+          equippedRideId={rideId}
+          saveData={saveData}
+          onClose={() => setGarageOpen(false)}
+          onSelectOrUnlockRide={handleSelectOrUnlockRide}
+          onSelectOutfit={handleSelectOrUnlockOutfit}
+          onEvolveRide={handleEvolveRide}
+          onMaxUpgradeRide={handleMaxUpgradeRide}
+          onUpgradeStat={handleUpgradeStat}
+          onUpgradeComponent={handleUpgradeComponent}
+          onEquipComponent={handleEquipComponent}
+          onApplyPreset={handleApplyPreset}
+          onSetPaint={handleSetPaint}
+          onSaveLoadout={handleSaveLoadout}
+          onLoadSavedLoadout={handleLoadSavedLoadout}
+          onResetLoadout={handleResetLoadout}
+        />
+  
+        )}
+  
+        {unityKitOpen && (
+        <UnityKitModal
+          open={unityKitOpen}
+          onClose={() => setUnityKitOpen(false)}
+        />
+        )}
+        </Suspense>
     </main>
   );
 }
