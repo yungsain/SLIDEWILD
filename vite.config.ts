@@ -108,6 +108,24 @@ export default defineConfig(() => {
           }
         },
       },
+      // Disables the Vite client HMR WebSocket connection in preview environments where HMR is off.
+      {
+        name: 'disable-vite-client-ws',
+        apply: 'serve' as const,
+        enforce: 'post' as const,
+        transform(code: string, id: string) {
+          if (id.replace(/\\/g, '/').endsWith('vite/dist/client/client.mjs')) {
+            return {
+              code: code.replace(
+                /const createWebSocketModuleRunnerTransport = \(options\) => \{[\s\S]*?\n\};/,
+                'const createWebSocketModuleRunnerTransport = () => ({ async connect() {}, disconnect() {}, send() {} });',
+              ),
+              map: null,
+            };
+          }
+          return null;
+        },
+      },
     ],
     resolve: {
       alias: {
@@ -118,8 +136,9 @@ export default defineConfig(() => {
       host: '0.0.0.0',
       port: 3000,
       allowedHosts: true as const,
-      // HMR is disabled in AI Studio preview proxy to prevent broken @vite/client WebSocket connections.
-      hmr: false,
+      // HMR & Vite WS are disabled in AI Studio preview proxy to prevent broken @vite/client WebSocket connections.
+      hmr: false as const,
+      ws: false as const,
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };
