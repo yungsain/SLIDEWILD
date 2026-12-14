@@ -26,3 +26,5 @@ jobs:
         run: bun run test
       - name: Build production bundle
         run: bun run build
+      - name: Build production container
+        run: docker build --tag slidewild:ci .
