@@ -10,6 +10,7 @@ import {
   type CampaignEvent,
 } from '../game/campaign';
 import { getMonetizationReadiness } from '../game/monetization';
+import { getDifficultyTierDef } from '../game/difficulty';
 
 type HubTab = 'campaign' | 'challenges' | 'achievements' | 'store';
 
@@ -154,11 +155,20 @@ export function CampaignHub({ career, networkRoomActive, onClose, onStartEvent, 
                 const previous = regionIndex > 0 ? CAMPAIGN_REGIONS[regionIndex - 1] : null;
                 const previousChampion = previous?.events[previous.events.length - 1];
                 const regionUnlocked = !previousChampion || career.completedEventIds.includes(previousChampion.id);
+                const regionTier = getDifficultyTierDef(region.difficultyTier);
                 return (
                   <section key={region.id} className={`rounded-2xl border p-3 sm:p-4 ${regionUnlocked ? 'border-slate-700 bg-slate-950/60' : 'border-slate-800 bg-slate-950/30 opacity-70'}`}>
                     <div className="mb-3 flex items-start justify-between gap-3">
                       <div>
-                        <div className="text-[10px] font-black tracking-widest text-sky-300">{region.subtitle}</div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[10px] font-black tracking-widest text-sky-300">{region.subtitle}</span>
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[9px] font-black text-slate-950"
+                            style={{ backgroundColor: regionTier.badgeHex }}
+                          >
+                            {regionTier.label} · {regionTier.rewardMult}x
+                          </span>
+                        </div>
                         <h3 className="font-display text-lg font-extrabold text-white">{region.title}</h3>
                         <p className="mt-1 max-w-2xl text-xs text-slate-400">{region.description}</p>
                       </div>
@@ -170,11 +180,20 @@ export function CampaignHub({ career, networkRoomActive, onClose, onStartEvent, 
                       {region.events.map((event) => {
                         const unlocked = regionUnlocked && isCampaignEventUnlocked(career, event.id);
                         const stars = career.eventStars[event.id] ?? 0;
+                        const eventTier = getDifficultyTierDef(event.difficultyTier);
                         return (
                           <article key={event.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 p-3">
                             <div className="min-w-0">
-                              <div className="text-[9px] font-black tracking-widest text-slate-500">{eventKindLabel[event.kind]}</div>
-                              <h4 className="truncate text-sm font-bold text-white">{event.title}</h4>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[9px] font-black tracking-widest text-slate-500">{eventKindLabel[event.kind]}</span>
+                                <span
+                                  className="rounded px-1.5 py-0.5 text-[9px] font-extrabold text-slate-950"
+                                  style={{ backgroundColor: eventTier.badgeHex }}
+                                >
+                                  {eventTier.label}
+                                </span>
+                              </div>
+                              <h4 className="truncate text-sm font-bold text-white mt-0.5">{event.title}</h4>
                               <p className="mt-0.5 text-[11px] text-slate-400">{event.description}</p>
                               <div className="mt-1 text-[11px] font-bold tracking-widest text-amber-300">{'★'.repeat(stars)}{'☆'.repeat(3 - stars)}</div>
                             </div>

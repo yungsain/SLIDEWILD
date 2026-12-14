@@ -5,7 +5,8 @@ import { GarageModal } from './components/GarageModal';
 import { SnowdownLobbyModal } from './components/SnowdownLobbyModal';
 import { UnityKitModal } from './components/UnityKitModal';
 import { getMountainBoss } from './game/ai';
-import { CAMPAIGN_EVENTS, applyCareerRun, applyCareerSnowdown, claimCareerChallenge, isCampaignEventUnlocked, sanitizeCareerProgress } from './game/campaign';
+import { CAMPAIGN_EVENTS, applyCareerRun, applyCareerSnowdown, claimCareerChallenge, getPlayerLevel, isCampaignEventUnlocked, sanitizeCareerProgress } from './game/campaign';
+import { isDifficultyTierUnlocked, sanitizeDifficultyTierId } from './game/difficulty';
 import { RIDES, canUnlockRide } from './game/physics';
 import {
   INFINITE_CURRENCY_AMOUNT,
@@ -24,6 +25,7 @@ import {
   BossId,
   BuildPresetId,
   ComponentSlot,
+  DifficultyTierId,
   EvolutionLevel,
   GameSettings,
   GameState,
@@ -89,6 +91,7 @@ const INITIAL_HUD: HudSnapshot = {
   bossWeaknessTip: '',
   bossStunned: false,
   rivalCallout: '',
+  difficultyTier: 'standard',
   finished: false,
   topSpeedKmh: 0,
   bestTime: null,
@@ -127,6 +130,7 @@ const INITIAL_SNOWDOWN_HUD: SnowdownHudSnapshot = {
   canSpectate: false,
   spectatingName: null,
   damagePopups: [],
+  difficultyTier: 'standard',
   livePlayerCount: 1,
 };
 
@@ -542,8 +546,44 @@ export default function App() {
     updateSave((prev) => {
       const claimed = claimCareerChallenge(prev.career, period, challengeId);
       if (!claimed) return prev;
-      return { ...prev, career: claimed.career, totalCoins: prev.totalCoins + claimed.coins };
+      return {
+        ...prev,
+        career: claimed.career,
+        totalCoins: clampSafeCurrency(prev.totalCoins + claimed.coins),
+      };
     });
+  }, [updateSave]);
+
+  const handleSelectDifficulty = useCallback(
+    (tierId: DifficultyTierId) => {
+      updateSave((prev) => {
+        const clean = sanitizeDifficultyTierId(tierId);
+        const unlocked = isDifficultyTierUnlocked(clean, {
+          tierWins: prev.career.tierWins,
+          completedEventsCount: prev.career.completedEventIds.length,
+          playerLevel: getPlayerLevel(prev.career.xp),
+        });
+        if (!unlocked) return prev;
+        return {
+          ...prev,
+          career: {
+            ...prev.career,
+            selectedDifficulty: clean,
+          },
+        };
+      });
+    },
+    [updateSave],
+  );
+
+  const handleToggleAutoAscend = useCallback(() => {
+    updateSave((prev) => ({
+      ...prev,
+      career: {
+        ...prev.career,
+        autoAscendDifficulty: !prev.career.autoAscendDifficulty,
+      },
+    }));
   }, [updateSave]);
 
   useEffect(() => {
@@ -643,24 +683,43 @@ export default function App() {
     });
   }, []);
 
+  const activeCampaignEvent = useMemo(
+    () =>
+      activeCampaignEventId
+        ? CAMPAIGN_EVENTS.find((item) => item.id === activeCampaignEventId) ?? null
+        : null,
+    [activeCampaignEventId],
+  );
+
+  const activeDifficultyTier: DifficultyTierId = activeCampaignEvent
+    ? activeCampaignEvent.difficultyTier
+    : saveData.career.selectedDifficulty;
+
   const handleSnowdownFinish = useCallback((result: SnowdownMatchResult) => {
-    const careerReward = applyCareerSnowdown(saveData.career, result, activeCampaignEventId);
-    setSnowdownResult({
-      ...result,
-      careerXpReward: careerReward.xpEarned,
-      campaignStars: careerReward.newStars,
-      newlyUnlockedAchievements: careerReward.newlyUnlockedAchievements,
-    });
-    setGameState('gameover');
-    document.body.dataset.state = 'gameover';
-    updateSave((prev) => {
-      const latestCareerReward = applyCareerSnowdown(prev.career, result, activeCampaignEventId);
+    setSaveData((prev) => {
+      const latestCareerReward = applyCareerSnowdown(
+        prev.career,
+        { ...result, difficultyTier: result.difficultyTier ?? activeDifficultyTier },
+        activeCampaignEventId,
+      );
       const currSd = prev.snowdown ?? getDefaultSnowdownStats();
       const nextBestSurvival =
         currSd.bestSurvivalTime === null
           ? result.survivalTime
           : Math.max(currSd.bestSurvivalTime, result.survivalTime);
-      return applyFreeAccessToSave({
+
+      setSnowdownResult({
+        ...result,
+        difficultyTier: result.difficultyTier ?? activeDifficultyTier,
+        unlockedNextTier: latestCareerReward.unlockedNextTier,
+        careerXpReward: latestCareerReward.xpEarned,
+        campaignStars: latestCareerReward.newStars,
+        newlyUnlockedAchievements: latestCareerReward.newlyUnlockedAchievements,
+      });
+      setGameState('gameover');
+      document.body.dataset.state = 'gameover';
+
+      const nextSave = applyFreeAccessToSave({
         ...prev,
         totalCoins: TEST_FREE_ALL_MODE
           ? INFINITE_CURRENCY_AMOUNT
@@ -674,8 +733,10 @@ export default function App() {
           bestSurvivalTime: nextBestSurvival,
         },
       });
+      persistPlayerSave(nextSave);
+      return nextSave;
     });
-  }, [updateSave, saveData.career, activeCampaignEventId]);
+  }, [activeCampaignEventId, activeDifficultyTier]);
 
   const handleRunFinish = useCallback((summary: RunSummary) => {
     setSaveData((prev) => {
@@ -697,13 +758,20 @@ export default function App() {
         }
       }
 
-      const careerReward = applyCareerRun(prev.career, summary, activeCampaignEventId);
+      const resolvedTier = summary.difficultyTier ?? activeDifficultyTier;
+      const careerReward = applyCareerRun(
+        prev.career,
+        { ...summary, difficultyTier: resolvedTier },
+        activeCampaignEventId,
+      );
       const totalCoinsReward = summary.totalCoinsReward + challengeBonus + bossCoinBonus + careerReward.coinsEarned;
       const coresGain = (summary.energyCoresReward ?? 1) + bossCoreBonus;
       const tokensGain = (summary.legendTokensReward ?? 0) + bossTokenBonus;
 
       const enrichedSummary: RunSummary = {
         ...summary,
+        difficultyTier: resolvedTier,
+        unlockedNextTier: careerReward.unlockedNextTier,
         newlyCompletedChallenges: newlyCompleted,
         totalCoinsReward,
         energyCoresReward: coresGain,
@@ -721,11 +789,15 @@ export default function App() {
         ...prev,
         bestTime: summary.bestTime,
         career: careerReward.career,
-        totalCoins: prev.totalCoins + totalCoinsReward,
-        energyCores: prev.energyCores + coresGain,
+        totalCoins: TEST_FREE_ALL_MODE
+          ? INFINITE_CURRENCY_AMOUNT
+          : clampSafeCurrency(prev.totalCoins + totalCoinsReward),
+        energyCores: TEST_FREE_ALL_MODE
+          ? INFINITE_CURRENCY_AMOUNT
+          : clampSafeCurrency(prev.energyCores + coresGain),
         legendTokens: TEST_FREE_ALL_MODE
           ? INFINITE_CURRENCY_AMOUNT
-          : prev.legendTokens + tokensGain,
+          : clampSafeCurrency(prev.legendTokens + tokensGain),
         bossTrophies: nextTrophies,
         completedChallenges: [
           ...prev.completedChallenges,
@@ -735,7 +807,7 @@ export default function App() {
       persistPlayerSave(nextSave);
       return nextSave;
     });
-  }, [activeCampaignEventId]);
+  }, [activeCampaignEventId, activeDifficultyTier]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -821,6 +893,7 @@ export default function App() {
         vehicleUpgrade={saveData.vehicleUpgrades[rideId]}
         outfitId={saveData.selectedOutfit}
         raceMode={raceMode}
+        difficultyTier={activeDifficultyTier}
         activeBossId={selectedBossId}
         snowdownSettings={snowdownStats.lobbySettings}
         networkRoom={networkRoom}
@@ -846,6 +919,8 @@ export default function App() {
         completedChallenges={saveData.completedChallenges}
         bossTrophies={saveData.bossTrophies}
         raceMode={raceMode}
+        difficultyTier={activeDifficultyTier}
+        career={saveData.career}
         selectedBossId={selectedBossId}
         challengesOpen={challengesOpen}
         settings={saveData.settings}
@@ -864,6 +939,8 @@ export default function App() {
         onSelectRide={handleSelectOrUnlockRide}
         onSelectOutfit={handleSelectOrUnlockOutfit}
         onSelectRaceMode={setRaceMode}
+        onSelectDifficulty={handleSelectDifficulty}
+        onToggleAutoAscend={handleToggleAutoAscend}
         onSelectBoss={setSelectedBossId}
         onUpdateSettings={handleUpdateSettings}
         onToggleChallenges={() => setChallengesOpen((v) => !v)}
@@ -896,11 +973,14 @@ export default function App() {
         rideLevel={rideLevels[rideId]}
         outfitId={saveData.selectedOutfit}
         playerName={saveData.settings.playerName ?? 'Pip'}
+        difficultyTier={activeDifficultyTier}
+        career={saveData.career}
         snowdownStats={snowdownStats}
         networkRoom={networkRoom}
         networkStatus={networkStatus}
         onUpdatePlayerName={(name) => handleUpdateSettings({ playerName: name })}
         onUpdateSettings={handleUpdateSnowdownSettings}
+        onSelectDifficulty={handleSelectDifficulty}
         onOpenGarage={() => setGarageOpen(true)}
         onStartMatch={handleStartGame}
         onClose={() => setSnowdownLobbyOpen(false)}

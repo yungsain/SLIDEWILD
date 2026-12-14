@@ -85,7 +85,7 @@ export const RIDES: Record<RideId, RideConfig> = {
     name: 'Bouncer Snow Tube',
     tagline: 'Wild drift · Extra bouncy landings',
     accentColor: '#0ea5e9',
-    unlockCost: 0,
+    unlockCost: 60,
     maxSpeed: 34,
     accelBoost: 10.5,
     steerRate: 2.05,

@@ -482,7 +482,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
               <span
                 className="flex items-center gap-1 text-yellow-300 font-bold"
                 data-testid="garage-tokens"
-                title="Unlimited Legend Tokens"
+                title="Legend Tokens"
               >
                 <Crown className="w-3.5 h-3.5" />
                 {formatCurrencyCount(saveData.legendTokens)}
@@ -658,21 +658,41 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 </span>
                 <div className="flex items-center gap-1.5">
                   {Object.values(RIDER_OUTFITS).map((outfit) => {
+                    const outfitUnlocked =
+                      TEST_FREE_ALL_MODE || saveData.unlockedOutfits.includes(outfit.id);
+                    const canAffordOutfit = outfitUnlocked || saveData.totalCoins >= outfit.unlockCost;
                     const active = saveData.selectedOutfit === outfit.id;
                     return (
                       <button
                         key={outfit.id}
                         type="button"
-                        title={`${outfit.name} (Unlocked)`}
-                        aria-label={`Customise outfit ${outfit.name}`}
+                        disabled={!canAffordOutfit}
+                        title={
+                          outfitUnlocked
+                            ? `${outfit.name} (Unlocked)`
+                            : `${outfit.name} (${outfit.unlockCost} Coins)`
+                        }
+                        aria-label={
+                          outfitUnlocked
+                            ? `Customise outfit ${outfit.name}`
+                            : `Unlock outfit ${outfit.name} for ${outfit.unlockCost} coins`
+                        }
                         onClick={() => {
                           onSelectOutfit(outfit.id);
-                          showToast(`Equipped ${outfit.name}`);
+                          showToast(
+                            outfitUnlocked
+                              ? `Equipped ${outfit.name}`
+                              : `Unlocked & equipped ${outfit.name}!`,
+                          );
                         }}
                         className={`px-2 py-0.5 rounded-md text-[10px] font-bold border flex items-center gap-1 transition-colors ${
                           active
                             ? 'border-amber-300 bg-amber-500 text-slate-950'
-                            : 'border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800'
+                            : outfitUnlocked
+                              ? 'border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800'
+                              : canAffordOutfit
+                                ? 'border-amber-500/50 bg-slate-950 text-amber-200 hover:bg-slate-800'
+                                : 'border-slate-800 bg-slate-950/60 text-slate-500 cursor-not-allowed'
                         }`}
                       >
                         <span
@@ -680,6 +700,11 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                           style={{ backgroundColor: outfit.swatchHex }}
                         />
                         <span>{outfit.name.split(' ')[1] ?? outfit.name}</span>
+                        {!outfitUnlocked && (
+                          <span className="font-mono-tabular text-[9px] text-amber-300">
+                            ({outfit.unlockCost}c)
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -848,7 +873,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                         <button
                           type="button"
                           data-testid="btn-evolve-vehicle"
-                          disabled={!evoCheck.ok}
+                          disabled={!isUnlocked || !evoCheck.ok}
                           onClick={() => {
                             onEvolveRide(inspectedRideId);
                             setPreviewLevelOverride(null);
@@ -912,7 +937,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                       const statPipLv = upgradeState.statLevels[stat.key] ?? 0;
                       const maxed = statPipLv >= MAX_STAT_BONUS_LEVEL;
                       const cost = getStatUpgradeCost(stat.key, statPipLv);
-                      const canAfford = !maxed && (TEST_FREE_ALL_MODE || saveData.totalCoins >= cost);
+                      const canAfford = isUnlocked && !maxed && (TEST_FREE_ALL_MODE || saveData.totalCoins >= cost);
 
                       return (
                         <div
@@ -1054,7 +1079,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                       const compLv = upgradeState.componentLevels[slotMeta.slot] ?? 1;
                       const compMax = compLv >= MAX_COMPONENT_LEVEL;
                       const compCost = getComponentUpgradeCost(slotMeta.slot, compLv);
-                      const canUpgrade = !compMax && (TEST_FREE_ALL_MODE || saveData.totalCoins >= compCost);
+                      const canUpgrade = isUnlocked && !compMax && (TEST_FREE_ALL_MODE || saveData.totalCoins >= compCost);
 
                       return (
                         <div

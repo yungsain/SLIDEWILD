@@ -1,7 +1,13 @@
 import { RIDES } from './physics';
 import { RIDER_OUTFITS } from './progression';
 import {
+  getDifficultyTierDef,
+  getSnowdownEscalationMultiplier,
+  sanitizeDifficultyTierId,
+} from './difficulty';
+import {
   BoosterType,
+  DifficultyTierId,
   EvolutionLevel,
   InputState,
   LockedTargetHudInfo,
@@ -299,7 +305,10 @@ export function createSnowdownState(
   playerName = 'You',
   roomSnapshot?: NetRoomSnapshot | null,
   localClientId?: string | null,
+  difficultyTier: DifficultyTierId = 'standard',
 ): SnowdownState {
+  const cleanTier = sanitizeDifficultyTierId(difficultyTier);
+  const tierDef = getDifficultyTierDef(cleanTier);
   const count = Math.max(7, Math.min(10, Math.round(settings.maxPlayers || 8)));
   const spawnR = 58;
   const outfit = RIDER_OUTFITS[playerOutfitId] ?? RIDER_OUTFITS.crimson;
@@ -389,9 +398,15 @@ export function createSnowdownState(
       const seedIdx = i - 1 - remoteMembers.length;
       const seed = SNOWDOWN_AI_ROSTER[seedIdx % SNOWDOWN_AI_ROSTER.length];
       const uniqueId = seedIdx < SNOWDOWN_AI_ROSTER.length ? seed.id : `${seed.id}_${seedIdx}`;
+      const span = Math.max(0, tierDef.aiEvoMax - tierDef.aiEvoFloor);
+      const scaledEvo = Math.max(
+        tierDef.aiEvoFloor,
+        Math.min(6, tierDef.aiEvoFloor + (span > 0 ? seedIdx % (span + 1) : 0)),
+      ) as EvolutionLevel;
+      const effectiveAiEvo: EvolutionLevel = settings.fairPlayStats ? 3 : scaledEvo;
       const aiUpg: VehicleUpgradeState = {
         ...createDefaultVehicleUpgradeState(),
-        evolutionLevel: settings.fairPlayStats ? 3 : seed.evolutionLevel,
+        evolutionLevel: effectiveAiEvo,
       };
       const aiStats = resolveCombatantStats(seed.rideId, aiUpg, settings.fairPlayStats);
       const hp = makeMaxHp(aiStats.durability);
@@ -402,7 +417,7 @@ export function createSnowdownState(
           isPlayer: false,
           isLanPeer: false,
           rideId: seed.rideId,
-          evolutionLevel: settings.fairPlayStats ? 3 : seed.evolutionLevel,
+          evolutionLevel: effectiveAiEvo,
           jacketColor: seed.jacketColor,
           beanieColor: seed.beanieColor,
           aiPolicy: seed.aiPolicy,
@@ -414,8 +429,8 @@ export function createSnowdownState(
           maxBoostEnergy: aiStats.boostCapacity,
           knockbackResist: makeKbResist(aiStats.durability, seed.rideId),
           strafeSign: i % 2 === 0 ? 1 : -1,
-          fireOffset: 0.4 + i * 0.14,
-          novaOffset: 1.5 + i * 0.35,
+          fireOffset: (0.4 + i * 0.14) * tierDef.snowdownCooldownMult,
+          novaOffset: (1.5 + i * 0.35) * tierDef.snowdownCooldownMult,
         }),
       );
     }
@@ -427,6 +442,7 @@ export function createSnowdownState(
 
   return {
     settings: { ...settings, maxPlayers: count as 7 | 8 | 9 | 10 },
+    difficultyTier: cleanTier,
     combatants,
     projectiles: [],
     pickups,
@@ -439,12 +455,12 @@ export function createSnowdownState(
     stormMaxRadius: SNOWDOWN_INITIAL_STORM_RADIUS,
     stormMinRadius: SNOWDOWN_MIN_STORM_RADIUS,
     stormPhase: 1,
-    stormDps: 7,
+    stormDps: Math.round((6 + (tierDef.order - 1) * 1.1) * 10) / 10,
     novaFlashTimer: 0,
     novaFlashX: 0,
     novaFlashZ: 0,
     hitstopTimer: 0,
-    killFeedText: `${count}-Rider Snowdown — Block [B], Dodge [C], Lock [Tab], Super [V]!`,
+    killFeedText: `${count}-Rider ${tierDef.label} Snowdown — Block [B], Dodge [C], Lock [Tab], Super [V]!`,
     killFeedTimer: 4.0,
     nextProjId: 1,
     nextPopupId: 1,
@@ -721,8 +737,11 @@ function spawnSnowball(
   events?: SnowdownStepEvents,
 ): void {
   const { fx, fy, fz } = getAimDirection(state, shooter, spreadAngle);
+  const tierDef = getDifficultyTierDef(state.difficultyTier);
+  const esc = getSnowdownEscalationMultiplier(state.elapsedTime, state.stormPhase, tierDef.id);
+  const isAiBot = !shooter.isPlayer && !shooter.isLanPeer;
   const speed = kind === 'cryo_lance' ? 74 : kind === 'super_orb' ? 62 : 54;
-  const baseDamage =
+  const rawDamage =
     kind === 'cryo_lance'
       ? 40
       : kind === 'super_orb'
@@ -730,6 +749,7 @@ function spawnSnowball(
         : state.settings.ruleset === 'frostball_frenzy'
           ? 30
           : 24;
+  const baseDamage = isAiBot ? Math.round(rawDamage * tierDef.snowdownDamageMult) : rawDamage;
 
   const px = shooter.x + fx * 1.65;
   const py = shooter.y + 0.95;
@@ -769,10 +789,12 @@ function spawnSnowball(
     });
   }
 
+  const aiCdMult = isAiBot ? Math.max(0.52, tierDef.snowdownCooldownMult / Math.max(0.9, esc)) : 1.0;
   if (kind === 'cryo_lance') {
-    shooter.powerAttackCooldown = 3.6;
+    shooter.powerAttackCooldown = 3.6 * aiCdMult;
   } else if (kind === 'frost_bolt') {
-    shooter.fireCooldown = state.settings.ruleset === 'frostball_frenzy' ? 0.34 : 0.56;
+    const baseCd = state.settings.ruleset === 'frostball_frenzy' ? 0.34 : 0.56;
+    shooter.fireCooldown = baseCd * aiCdMult;
   }
 }
 
@@ -961,12 +983,15 @@ function computeAiCombatInput(
   ai: SnowdownCombatant,
   dt: number,
 ): InputState {
+  const tierDef = getDifficultyTierDef(state.difficultyTier);
+  const esc = getSnowdownEscalationMultiplier(state.elapsedTime, state.stormPhase, tierDef.id);
   ai.decisionTimer -= dt;
   const distFromCenter = Math.hypot(ai.x, ai.z);
   const stormDanger = distFromCenter > state.stormRadius * 0.86;
 
   if (ai.decisionTimer <= 0 || !ai.targetId) {
-    ai.decisionTimer = 0.45 + Math.random() * 0.35;
+    const reactFactor = Math.max(0.55, 1 / (tierDef.aiReactionMult * Math.max(0.9, esc)));
+    ai.decisionTimer = (0.45 + Math.random() * 0.35) * reactFactor;
     if (Math.random() < 0.25) ai.strafeSign *= -1;
     let bestTarget: SnowdownCombatant | null = null;
     let bestScore = Infinity;
@@ -974,7 +999,7 @@ function computeAiCombatInput(
       if (!other.alive || other.id === ai.id) continue;
       const d = Math.hypot(other.x - ai.x, other.z - ai.z);
       if (other.stealthActive && d > 16) continue;
-      const hpBias = ai.aiPolicy === 'scavenger' ? other.hp * 0.4 : 0;
+      const hpBias = ai.aiPolicy === 'scavenger' || tierDef.order >= 3 ? other.hp * 0.35 : 0;
       const score = d + hpBias;
       if (score < bestScore) {
         bestScore = score;
@@ -1027,11 +1052,12 @@ function computeAiCombatInput(
   while (yawErr > Math.PI) yawErr -= Math.PI * 2;
   while (yawErr < -Math.PI) yawErr += Math.PI * 2;
 
-  const steer = Math.max(-1, Math.min(1, -yawErr * 2.1));
+  const steer = Math.max(-1, Math.min(1, -yawErr * (1.95 + tierDef.order * 0.15)));
 
   let firePressed = false;
   let powerAttackPressed = false;
   let novaPressed = false;
+  let abilityPressed = false;
   let boostPressed = false;
   let dodgePressed = false;
   let blockHeld = false;
@@ -1043,29 +1069,37 @@ function computeAiCombatInput(
     let shotErr = shotYaw - ai.yaw;
     while (shotErr > Math.PI) shotErr -= Math.PI * 2;
     while (shotErr < -Math.PI) shotErr += Math.PI * 2;
+    const aimTol = tierDef.snowdownAimTol;
 
-    if (ai.superCharge >= 100 && tDist < 28) {
+    if (ai.superCharge >= 100 && tDist < 28 + tierDef.order * 2) {
       superPressed = true;
-    } else if (ai.powerAttackCooldown <= 0 && tDist < 42 && Math.abs(shotErr) < 0.22) {
+    } else if (ai.powerAttackCooldown <= 0 && tDist < 46 && Math.abs(shotErr) < aimTol * 0.92) {
       powerAttackPressed = true;
-    } else if (ai.fireCooldown <= 0 && tDist < 54 && Math.abs(shotErr) < 0.24) {
+    } else if (ai.fireCooldown <= 0 && tDist < 56 && Math.abs(shotErr) < aimTol) {
       firePressed = true;
     }
-    if (ai.novaCooldown <= 0 && tDist < 10.5) {
+    if (ai.novaCooldown <= 0 && tDist < 10.5 + tierDef.order * 0.6) {
       novaPressed = true;
     }
+    if (tierDef.order >= 3 && ai.specialCooldown <= 0 && tDist < 24) {
+      abilityPressed = true;
+    }
     if (
-      ai.aiPolicy === 'brawler' &&
+      (ai.aiPolicy === 'brawler' || tierDef.order >= 3) &&
       tDist < 26 &&
-      Math.abs(shotErr) < 0.22 &&
+      Math.abs(shotErr) < aimTol &&
       ai.boostEnergy > ai.maxBoostEnergy * 0.25
     ) {
       boostPressed = true;
     }
-    if (ai.hitFlashTimer > 0.05 && ai.dodgeCooldown <= 0) {
+    if (ai.hitFlashTimer > (tierDef.order >= 3 ? 0.02 : 0.05) && ai.dodgeCooldown <= 0) {
       dodgePressed = true;
     }
-    if (ai.hitFlashTimer > 0.01 && ai.blockEnergy > 35 && ai.hp < ai.maxHp * 0.45) {
+    if (
+      ai.hitFlashTimer > 0.01 &&
+      ai.blockEnergy > 28 &&
+      (tierDef.order >= 3 || ai.hp < ai.maxHp * (0.45 + tierDef.order * 0.05))
+    ) {
       blockHeld = true;
     }
   }
@@ -1076,6 +1110,7 @@ function computeAiCombatInput(
     brake: false,
     jumpPressed: false,
     recoverPressed: false,
+    abilityPressed,
     boostPressed: boostPressed || (stormDanger && ai.boostEnergy > ai.maxBoostEnergy * 0.4),
     firePressed,
     powerAttackPressed,
@@ -1146,19 +1181,21 @@ export function stepSnowdownMatch(
 
   state.elapsedTime += dt;
 
-  // Shrink Blizzard Storm Ring
-  const shrinkDuration =
+  // Shrink Blizzard Storm Ring (faster collapse & fiercer storm damage on higher Difficulty Tiers)
+  const tierDef = getDifficultyTierDef(state.difficultyTier);
+  const baseShrinkDuration =
     state.settings.stormSpeed === 'blitz'
       ? 55
       : state.settings.stormSpeed === 'endurance'
         ? 130
         : 90;
+  const shrinkDuration = baseShrinkDuration / tierDef.stormSpeedMult;
   const shrinkFrac = Math.min(1, state.elapsedTime / shrinkDuration);
   state.stormRadius =
     state.stormMaxRadius -
     (state.stormMaxRadius - state.stormMinRadius) * shrinkFrac;
   state.stormPhase = Math.min(4, 1 + Math.floor(shrinkFrac * 3.99));
-  state.stormDps = 6 + (state.stormPhase - 1) * 3.2;
+  state.stormDps = (6 + (state.stormPhase - 1) * 3.2) * (0.95 + (tierDef.order - 1) * 0.12);
 
   for (const p of state.pickups) {
     if (p.cooldown > 0) p.cooldown = Math.max(0, p.cooldown - dt);
@@ -1975,12 +2012,14 @@ export function computeSnowdownHud(state: SnowdownState): SnowdownHudSnapshot {
     canSpectate: !player.alive && aliveCount > 1,
     spectatingName: specComp ? specComp.name : null,
     damagePopups: [],
+    difficultyTier: sanitizeDifficultyTierId(state.difficultyTier),
     livePlayerCount: state.combatants.filter((c) => c.isPlayer || c.isLanPeer).length,
   };
 }
 
 export function computeSnowdownResult(state: SnowdownState): SnowdownMatchResult {
   const total = state.combatants.length;
+  const tierDef = getDifficultyTierDef(state.difficultyTier);
   const sorted = [...state.combatants].sort((a, b) => {
     if (a.alive !== b.alive) return a.alive ? -1 : 1;
     if (a.eliminatedOrder !== null && b.eliminatedOrder !== null) {
@@ -2006,7 +2045,7 @@ export function computeSnowdownResult(state: SnowdownState): SnowdownMatchResult
   const playerComp = state.combatants.find((c) => c.isPlayer) ?? state.combatants[0];
   const victory = playerRow.place === 1 && playerComp.alive;
   const placeReward = victory ? 120 : playerRow.place === 2 ? 75 : playerRow.place === 3 ? 50 : 30;
-  const rewardCoins = placeReward + playerComp.eliminations * 25;
+  const rewardCoins = Math.round((placeReward + playerComp.eliminations * 25) * tierDef.rewardMult);
 
   return {
     victory,
@@ -2017,6 +2056,7 @@ export function computeSnowdownResult(state: SnowdownState): SnowdownMatchResult
     survivalTime: state.elapsedTime,
     stormPhaseReached: state.stormPhase,
     ruleset: state.settings.ruleset,
+    difficultyTier: tierDef.id,
     standings,
     rewardCoins,
   };

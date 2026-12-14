@@ -40,10 +40,18 @@ import {
 } from '../game/progression';
 import { TouchControlState } from '../game/SlidewildScene';
 import { COURSE_LENGTH } from '../game/terrain';
-import { getAchievementCatalog } from '../game/campaign';
+import { getAchievementCatalog, getPlayerLevel, type CareerProgress } from '../game/campaign';
+import {
+  DIFFICULTY_TIER_ORDER,
+  DIFFICULTY_TIERS,
+  getDifficultyTierDef,
+  getNextLockedDifficultyTier,
+  isDifficultyTierUnlocked,
+} from '../game/difficulty';
 import {
   AtmosphereMode,
   BossId,
+  DifficultyTierId,
   EvolutionLevel,
   GameSettings,
   GameState,
@@ -70,6 +78,8 @@ interface GameHudProps {
   completedChallenges: string[];
   bossTrophies: string[];
   raceMode: RaceMode;
+  difficultyTier: DifficultyTierId;
+  career: CareerProgress;
   selectedBossId: BossId;
   challengesOpen: boolean;
   settings: GameSettings;
@@ -88,6 +98,8 @@ interface GameHudProps {
   onSelectRide: (id: RideId) => void;
   onSelectOutfit: (id: RiderOutfitId) => void;
   onSelectRaceMode: (mode: RaceMode) => void;
+  onSelectDifficulty: (tier: DifficultyTierId) => void;
+  onToggleAutoAscend: () => void;
   onSelectBoss: (id: BossId) => void;
   onUpdateSettings: (partial: Partial<GameSettings>) => void;
   onToggleChallenges: () => void;
@@ -134,6 +146,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   completedChallenges,
   bossTrophies,
   raceMode,
+  difficultyTier,
+  career,
   selectedBossId,
   challengesOpen,
   settings,
@@ -152,6 +166,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onSelectRide,
   onSelectOutfit,
   onSelectRaceMode,
+  onSelectDifficulty,
+  onToggleAutoAscend,
   onSelectBoss,
   onUpdateSettings,
   onToggleChallenges,
@@ -169,6 +185,13 @@ export const GameHud: React.FC<GameHudProps> = ({
   const rideList = Object.values(RIDES);
   const outfitList = Object.values(RIDER_OUTFITS);
   const wallet = { totalCoins, energyCores, legendTokens };
+  const difficultyUnlockInput = {
+    tierWins: career.tierWins,
+    completedEventsCount: career.completedEventIds.length,
+    playerLevel: getPlayerLevel(career.xp),
+  };
+  const activeTierDef = getDifficultyTierDef(difficultyTier);
+  const nextLockedTier = getNextLockedDifficultyTier(difficultyUnlockInput);
   const achievementTitleById = Object.fromEntries(getAchievementCatalog().map((item) => [item.id, item.title]));
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -216,7 +239,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {gameState === 'title' && (
         <div className="relative w-full h-full flex flex-col justify-between p-4 sm:p-6 md:p-9">
           {/* Left-third anchored Title + Garage so right mountain vista stays wide open */}
-          <div className="max-w-lg pointer-events-auto space-y-3.5 sm:space-y-4">
+          <div className="max-w-lg max-h-[86vh] overflow-y-auto pr-0.5 pointer-events-auto space-y-3 sm:space-y-3.5">
             {/* Custom inline SVG Alpine Crest & Wordmark */}
             <div className="space-y-2">
               <div className="flex items-center gap-3">
@@ -275,7 +298,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                     <span
                       className="font-mono-tabular font-bold flex items-center gap-1 text-amber-700"
                       data-testid="title-tokens"
-                      title="Unlimited Legend Tokens"
+                      title="Legend Tokens"
                     >
                       <Crown className="w-3.5 h-3.5" />
                       {formatCurrencyCount(legendTokens)}
@@ -358,6 +381,90 @@ export const GameHud: React.FC<GameHudProps> = ({
                   >
                     Snowdown
                   </button>
+                </div>
+              </div>
+
+              {/* Progressive Difficulty Selector (Standard -> Mid-Range -> Pro -> Hard -> Very Hard) */}
+              <div data-testid="difficulty-selector" className="space-y-1.5 pb-2 border-b border-slate-800/90">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-slate-300 flex items-center gap-1.5">
+                    <span>Difficulty</span>
+                    <span
+                      className="px-1.5 py-0.5 rounded text-[10px] font-extrabold text-slate-950"
+                      style={{ backgroundColor: activeTierDef.badgeHex }}
+                    >
+                      {activeTierDef.label} · {activeTierDef.rewardMult}x
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onToggleAutoAscend();
+                    }}
+                    title="Automatically switch to the next difficulty tier when unlocked"
+                    className="text-[10px] font-semibold text-slate-400 hover:text-slate-200"
+                  >
+                    Auto-Tier: {career.autoAscendDifficulty ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {DIFFICULTY_TIER_ORDER.map((tid) => {
+                    const tier = DIFFICULTY_TIERS[tid];
+                    const unlocked = isDifficultyTierUnlocked(tid, difficultyUnlockInput);
+                    const selected = difficultyTier === tid;
+                    const shortName =
+                      tid === 'standard'
+                        ? 'Standard'
+                        : tid === 'mid_range'
+                          ? 'Mid-Range'
+                          : tid === 'pro'
+                            ? 'Pro'
+                            : tid === 'hard'
+                              ? 'Hard'
+                              : 'V. Hard';
+                    return (
+                      <button
+                        key={tid}
+                        type="button"
+                        data-testid={`difficulty-${tid}`}
+                        disabled={!unlocked}
+                        title={unlocked ? `${tier.shortLabel}: ${tier.tagline}` : `Locked: ${tier.unlockHint}`}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          onSelectDifficulty(tid);
+                        }}
+                        className={`px-1 py-1 rounded-lg border text-center transition-colors ${
+                          selected
+                            ? 'text-slate-950 font-extrabold border-white/80'
+                            : unlocked
+                              ? 'bg-slate-900/90 text-slate-200 border-slate-700/80 hover:bg-slate-800'
+                              : 'bg-slate-950/70 text-slate-500 border-slate-800/80 cursor-not-allowed opacity-75'
+                        }`}
+                        style={selected ? { backgroundColor: tier.badgeHex } : undefined}
+                      >
+                        <div className="text-[10px] font-bold flex items-center justify-center gap-0.5 truncate">
+                          {!unlocked && <Lock className="w-2.5 h-2.5 shrink-0" />}
+                          <span className="truncate">{shortName}</span>
+                        </div>
+                        <div
+                          className={`text-[9px] font-mono-tabular ${
+                            selected ? 'text-slate-900/90 font-extrabold' : 'text-slate-400'
+                          }`}
+                        >
+                          {tier.rewardMult}x
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+                  <span className="truncate">{activeTierDef.tagline}</span>
+                  {nextLockedTier && (
+                    <span className="shrink-0 text-sky-300 font-semibold truncate max-w-[46%]" title={nextLockedTier.unlockHint}>
+                      Next: {nextLockedTier.label}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -982,8 +1089,15 @@ export const GameHud: React.FC<GameHudProps> = ({
                     {formatRunTime(snowdownHud.elapsedTime)}
                   </span>
                 </div>
-                <div className="text-[11px] font-mono-tabular text-slate-300 mt-1">
-                  DMG: {snowdownHud.damageDealt}
+                <div className="flex items-center justify-end gap-2 text-[11px] font-mono-tabular text-slate-300 mt-1">
+                  <span
+                    data-testid="snowdown-tier-badge"
+                    className="px-1.5 py-0.5 rounded text-[9px] font-extrabold text-slate-950"
+                    style={{ backgroundColor: getDifficultyTierDef(snowdownHud.difficultyTier ?? difficultyTier).badgeHex }}
+                  >
+                    {getDifficultyTierDef(snowdownHud.difficultyTier ?? difficultyTier).label}
+                  </span>
+                  <span>DMG: {snowdownHud.damageDealt}</span>
                 </div>
               </div>
 
@@ -1473,7 +1587,14 @@ export const GameHud: React.FC<GameHudProps> = ({
                     {formatRunTime(hud.elapsedTime)}
                   </span>
                 </div>
-                <div className="flex items-center justify-end gap-2.5 sm:gap-3 text-[11px] sm:text-xs text-slate-300 font-mono-tabular mt-1">
+                <div className="flex items-center justify-end gap-2 sm:gap-2.5 text-[11px] sm:text-xs text-slate-300 font-mono-tabular mt-1">
+                  <span
+                    data-testid="hud-tier-badge"
+                    className="px-1.5 py-0.5 rounded text-[9px] font-extrabold text-slate-950"
+                    style={{ backgroundColor: getDifficultyTierDef(hud.difficultyTier ?? difficultyTier).badgeHex }}
+                  >
+                    {getDifficultyTierDef(hud.difficultyTier ?? difficultyTier).label}
+                  </span>
                   <span data-testid="hud-score">
                     Stunt: {hud.score}
                     {hud.comboCount > 1 && (
@@ -2129,10 +2250,31 @@ export const GameHud: React.FC<GameHudProps> = ({
                   : `Eliminated · ${formatPlaceOrdinal(snowdownResult.place)} Place`}
               </h2>
               <p className="text-xs text-slate-400 mt-1">
+                {getDifficultyTierDef(snowdownResult.difficultyTier).shortLabel} ·{' '}
                 {snowdownResult.ruleset.replace('_', ' ').toUpperCase()} · Storm Phase{' '}
                 {snowdownResult.stormPhaseReached}
               </p>
             </div>
+
+            {snowdownResult.unlockedNextTier && (
+              <div
+                data-testid="unlocked-tier-banner"
+                className="rounded-xl border border-emerald-400/60 bg-emerald-950/40 p-3 flex items-center justify-between gap-2"
+              >
+                <div>
+                  <div className="text-[10px] font-black tracking-widest text-emerald-300">NEW DIFFICULTY UNLOCKED</div>
+                  <div className="text-xs font-extrabold text-white mt-0.5">
+                    {getDifficultyTierDef(snowdownResult.unlockedNextTier).shortLabel} ({getDifficultyTierDef(snowdownResult.unlockedNextTier).rewardMult}x Rewards)
+                  </div>
+                </div>
+                <span
+                  className="px-2 py-1 rounded-lg text-[10px] font-black text-slate-950 shrink-0"
+                  style={{ backgroundColor: getDifficultyTierDef(snowdownResult.unlockedNextTier).badgeHex }}
+                >
+                  READY
+                </span>
+              </div>
+            )}
 
             {(snowdownResult.newlyUnlockedAchievements?.length ?? 0) > 0 && (
               <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-3">
@@ -2242,9 +2384,29 @@ export const GameHud: React.FC<GameHudProps> = ({
                     : `${formatPlaceOrdinal(runSummary.place)} Place Finish`}
               </h2>
               <p className="text-xs text-slate-400 mt-1">
-                {RIDES[runSummary.rideId].name}
+                {RIDES[runSummary.rideId].name} · {getDifficultyTierDef(runSummary.difficultyTier).shortLabel}
               </p>
             </div>
+
+            {runSummary.unlockedNextTier && (
+              <div
+                data-testid="unlocked-tier-banner"
+                className="rounded-xl border border-emerald-400/60 bg-emerald-950/40 p-3 flex items-center justify-between gap-2"
+              >
+                <div>
+                  <div className="text-[10px] font-black tracking-widest text-emerald-300">NEW DIFFICULTY UNLOCKED</div>
+                  <div className="text-xs font-extrabold text-white mt-0.5">
+                    {getDifficultyTierDef(runSummary.unlockedNextTier).shortLabel} ({getDifficultyTierDef(runSummary.unlockedNextTier).rewardMult}x Rewards)
+                  </div>
+                </div>
+                <span
+                  className="px-2 py-1 rounded-lg text-[10px] font-black text-slate-950 shrink-0"
+                  style={{ backgroundColor: getDifficultyTierDef(runSummary.unlockedNextTier).badgeHex }}
+                >
+                  READY
+                </span>
+              </div>
+            )}
 
             {runSummary.bossDefeated && runSummary.bossId && (
               <div

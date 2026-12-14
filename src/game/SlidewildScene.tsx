@@ -98,6 +98,7 @@ import {
   BoosterType,
   BossEncounterRuntime,
   BossId,
+  DifficultyTierId,
   GameSettings,
   GameState,
   GraphicsQuality,
@@ -113,6 +114,7 @@ import {
   SnowdownState,
   VehicleUpgradeState,
 } from './types';
+import { getDifficultyTierDef, sanitizeDifficultyTierId } from './difficulty';
 import {
   computeEffectiveRideStats,
   createDefaultVehicleUpgradeState,
@@ -146,6 +148,7 @@ interface SlidewildSceneProps {
   vehicleUpgrade?: VehicleUpgradeState;
   outfitId: RiderOutfitId;
   raceMode?: RaceMode;
+  difficultyTier?: DifficultyTierId;
   activeBossId?: BossId | null;
   snowdownSettings?: SnowdownLobbySettings;
   networkRoom?: NetRoomSnapshot | null;
@@ -173,6 +176,7 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
   vehicleUpgrade,
   outfitId,
   raceMode = 'pack',
+  difficultyTier = 'standard',
   activeBossId = 'boss_baron',
   snowdownSettings,
   networkRoom = null,
@@ -196,6 +200,7 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
   );
   const outfitIdRef = useRef<RiderOutfitId>(outfitId);
   const raceModeRef = useRef<RaceMode>(raceMode);
+  const difficultyTierRef = useRef<DifficultyTierId>(sanitizeDifficultyTierId(difficultyTier));
   const activeBossIdRef = useRef<BossId | null>(activeBossId ?? 'boss_baron');
   const snowdownSettingsRef = useRef<SnowdownLobbySettings>(
     snowdownSettings ?? getDefaultSnowdownLobbySettings(),
@@ -249,15 +254,18 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
   }, [outfitId]);
 
   useEffect(() => {
+    const cleanTier = sanitizeDifficultyTierId(difficultyTier);
     const changed =
       raceModeRef.current !== raceMode ||
-      activeBossIdRef.current !== (activeBossId ?? 'boss_baron');
+      activeBossIdRef.current !== (activeBossId ?? 'boss_baron') ||
+      difficultyTierRef.current !== cleanTier;
     raceModeRef.current = raceMode;
     activeBossIdRef.current = activeBossId ?? 'boss_baron';
+    difficultyTierRef.current = cleanTier;
     if (changed && gameStateRef.current === 'title') {
       resetTriggerRef.current?.();
     }
-  }, [raceMode, activeBossId]);
+  }, [raceMode, activeBossId, difficultyTier]);
 
   useEffect(() => {
     if (!snowdownSettings) return;
@@ -1582,10 +1590,11 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
       activeBossIdRef.current,
       networkRoomRef.current,
       localClientIdRef.current ?? sharedMultiplayerClient.getClientId(),
+      difficultyTierRef.current,
     );
     let bossRuntime: BossEncounterRuntime | null =
       raceModeRef.current === 'boss' && activeBossIdRef.current
-        ? createBossEncounterRuntime(activeBossIdRef.current)
+        ? createBossEncounterRuntime(activeBossIdRef.current, difficultyTierRef.current)
         : null;
     const bossHazardVisuals = new Map<string, ReturnType<typeof buildBossHazardMesh>>();
     const clearBossHazardVisuals = () => {
@@ -1604,6 +1613,7 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
       settingsRef.current.playerName ?? 'You',
       networkRoomRef.current,
       localClientIdRef.current ?? sharedMultiplayerClient.getClientId(),
+      difficultyTierRef.current,
     );
     rebuildAiVisuals(aiRacers);
     rebuildSnowdownVisuals(snowdownState);
@@ -1764,10 +1774,11 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
         activeBossIdRef.current,
         networkRoomRef.current,
         localClientIdRef.current ?? sharedMultiplayerClient.getClientId(),
+        difficultyTierRef.current,
       );
       bossRuntime =
         raceModeRef.current === 'boss' && activeBossIdRef.current
-          ? createBossEncounterRuntime(activeBossIdRef.current)
+          ? createBossEncounterRuntime(activeBossIdRef.current, difficultyTierRef.current)
           : null;
       snowdownState = createSnowdownState(
         rideIdRef.current,
@@ -1777,6 +1788,7 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
         settingsRef.current.playerName ?? 'You',
         networkRoomRef.current,
         localClientIdRef.current ?? sharedMultiplayerClient.getClientId(),
+        difficultyTierRef.current,
       );
       rebuildAiVisuals(aiRacers);
       rebuildSnowdownVisuals(snowdownState);
@@ -2030,6 +2042,7 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
         bossWeaknessTip: bossMeta ? bossMeta.weaknessHint : '',
         bossStunned: Boolean(bossRuntime && bossRuntime.vulnerableTimer > 0),
         rivalCallout: calloutTimer > 0 ? calloutBanner : '',
+        difficultyTier: difficultyTierRef.current,
         finished: phys.finished,
         topSpeedKmh: Math.round(phys.topSpeedKmh),
         bestTime: bestTimeRef.current,
@@ -2609,7 +2622,13 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
           vehicleUpgradeRef.current,
         );
         const events = stepSledPhysics(phys, input, effectiveRide, dt);
-        stepAiRacers(aiRacers, dt, phys, bossRuntime ?? undefined);
+        stepAiRacers(
+          aiRacers,
+          dt,
+          phys,
+          bossRuntime ?? undefined,
+          difficultyTierRef.current,
+        );
 
         if (bossRuntime) {
           const bEv = stepBossEncounter(bossRuntime, phys, aiRacers, dt);
@@ -2878,8 +2897,11 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
           const playerStanding = standings.find((s) => s.isPlayer);
           const place = playerStanding ? playerStanding.place : 1;
           const placeBonus = place === 1 ? 60 : place === 2 ? 35 : place === 3 ? 20 : 0;
-          const totalCoinsReward =
-            50 + placeBonus + phys.coinsCollected * 5 + Math.floor(phys.score / 30);
+          const activeTierDef = getDifficultyTierDef(difficultyTierRef.current);
+          const totalCoinsReward = Math.round(
+            (50 + placeBonus + phys.coinsCollected * 5 + Math.floor(phys.score / 30)) *
+              activeTierDef.rewardMult,
+          );
           const currencyBonus = computeRunCurrencyRewards({
             place,
             crashes: phys.crashCount,
@@ -2896,6 +2918,7 @@ export const SlidewildScene: React.FC<SlidewildSceneProps> = ({
           onRunFinishRef.current({
             rideId: rideIdRef.current,
             raceMode: raceModeRef.current,
+            difficultyTier: activeTierDef.id,
             bossId: bossMeta ? bossMeta.id : null,
             bossName: bossMeta ? bossMeta.name : null,
             bossDefeated,

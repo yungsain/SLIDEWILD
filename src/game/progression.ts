@@ -128,9 +128,7 @@ export interface PlayerSaveData {
   career: CareerProgress;
 }
 
-const STORAGE_SAVE_KEY = 'sw_save_v2';
-const LEGACY_BEST_TIME = 'sw_best_time_v1';
-const LEGACY_TOTAL_COINS = 'sw_total_coins_v1';
+const STORAGE_SAVE_KEY = 'sw_save_v3';
 
 export const TEST_INFINITE_TOKENS = TEST_FREE_ALL_MODE;
 export const INFINITE_TOKENS_AMOUNT = INFINITE_CURRENCY_AMOUNT;
@@ -306,11 +304,11 @@ export function applyFreeAccessToSave(
 export function getDefaultSaveData(): PlayerSaveData {
   const base: PlayerSaveData = {
     bestTime: null,
-    totalCoins: 100,
-    energyCores: 2,
+    totalCoins: 0,
+    energyCores: 0,
     legendTokens: 0,
     selectedRideId: 'wooden_sled',
-    unlockedRides: ['wooden_sled', 'snow_tube'],
+    unlockedRides: ['wooden_sled'],
     unlockedOutfits: ['crimson'],
     selectedOutfit: 'crimson',
     completedChallenges: [],
@@ -322,6 +320,12 @@ export function getDefaultSaveData(): PlayerSaveData {
     career: createCareerProgress(),
   };
   return applyFreeAccessToSave(base);
+}
+
+export function resetPlayerSave(): PlayerSaveData {
+  const fresh = getDefaultSaveData();
+  persistPlayerSave(fresh);
+  return fresh;
 }
 
 export function loadPlayerSave(): PlayerSaveData {
@@ -336,7 +340,7 @@ export function loadPlayerSave(): PlayerSaveData {
       const parsedRides = Array.isArray(parsed.unlockedRides)
         ? parsed.unlockedRides.filter((r): r is RideId => validRideSet.has(r))
         : [];
-      const unlockedRides = Array.from(new Set<RideId>(['wooden_sled', 'snow_tube', ...parsedRides]));
+      const unlockedRides = Array.from(new Set<RideId>(['wooden_sled', ...parsedRides]));
 
       const selectedRideId: RideId =
         parsed.selectedRideId && unlockedRides.includes(parsed.selectedRideId)
@@ -369,7 +373,7 @@ export function loadPlayerSave(): PlayerSaveData {
         energyCores:
           typeof parsed.energyCores === 'number' && parsed.energyCores >= 0
             ? clampSafeCurrency(parsed.energyCores)
-            : 1,
+            : 0,
         legendTokens: TEST_INFINITE_TOKENS
           ? INFINITE_TOKENS_AMOUNT
           : typeof parsed.legendTokens === 'number' && parsed.legendTokens >= 0
@@ -400,15 +404,6 @@ export function loadPlayerSave(): PlayerSaveData {
         career: sanitizeCareerProgress(parsed.career),
       };
       return applyFreeAccessToSave(loaded);
-    }
-
-    const legacyBest = Number(window.localStorage.getItem(LEGACY_BEST_TIME));
-    const legacyCoins = Number(window.localStorage.getItem(LEGACY_TOTAL_COINS));
-    if (Number.isFinite(legacyBest) && legacyBest > 0) {
-      fallback.bestTime = legacyBest;
-    }
-    if (Number.isFinite(legacyCoins) && legacyCoins > 0) {
-      fallback.totalCoins = clampSafeCurrency(legacyCoins);
     }
   } catch {
     // Ignore malformed storage

@@ -17,6 +17,7 @@ import {
   BossEncounterRuntime,
   BossHazardKind,
   BossId,
+  DifficultyTierId,
   EffectiveRideStats,
   EvolutionLevel,
   InputState,
@@ -27,6 +28,7 @@ import {
   RideId,
   RiderOutfitId,
 } from './types';
+import { getDifficultyTierDef, getZonePaceMultiplier, sanitizeDifficultyTierId } from './difficulty';
 import { computeEffectiveRideStats, createDefaultVehicleUpgradeState } from './upgrades';
 import { RIDER_OUTFITS } from './progression';
 import type { NetCombatantTelemetry, NetRoomSnapshot } from '../net/multiplayerProtocol';
@@ -315,40 +317,71 @@ export function createInitialAiRacers(): AiRacerState[] {
   return spawnAiFromProfiles(AI_PROFILES);
 }
 
+function scaleProfileForTier(
+  profile: AiRacerProfile,
+  idx: number,
+  difficultyTier: DifficultyTierId,
+): AiRacerProfile {
+  const tierDef = getDifficultyTierDef(difficultyTier);
+  const baseEvo = profile.evolutionLevel ?? 2;
+  const span = Math.max(0, tierDef.aiEvoMax - tierDef.aiEvoFloor);
+  const tierEvo = Math.max(
+    tierDef.aiEvoFloor,
+    Math.min(
+      6,
+      profile.isBoss
+        ? Math.max(baseEvo, tierDef.aiEvoFloor + (tierDef.order >= 4 ? 1 : 0))
+        : tierDef.aiEvoFloor + (span > 0 ? idx % (span + 1) : 0),
+    ),
+  ) as EvolutionLevel;
+
+  return {
+    ...profile,
+    evolutionLevel: tierEvo,
+    skillFactor: profile.isBoss
+      ? profile.skillFactor * tierDef.bossSkillMult
+      : profile.skillFactor * tierDef.aiSkillMult,
+    shortcutPreference: Math.min(
+      0.99,
+      profile.shortcutPreference + tierDef.aiAggressionBonus * 0.45,
+    ),
+  };
+}
+
 export function createRaceRoster(
   mode: RaceMode,
   bossId?: BossId | null,
   roomSnapshot?: NetRoomSnapshot | null,
   localClientId?: string | null,
+  difficultyTier: DifficultyTierId = 'standard',
 ): AiRacerState[] {
+  const cleanTier = sanitizeDifficultyTierId(difficultyTier);
   if (mode === 'boss') {
     const boss = getMountainBoss(bossId);
-    const bossProfile: AiRacerProfile = {
-      id: boss.id,
-      name: `${boss.name}`,
-      rideId: boss.rideId,
-      behaviorClass: boss.behaviorClass,
-      jacketColor: boss.jacketColor,
-      beanieColor: boss.beanieColor,
-      skillFactor: boss.skillFactor,
-      shortcutPreference: AI_BEHAVIOR_CLASSES[boss.behaviorClass].shortcutBias,
-      startOffsetX: 0,
-      isBoss: true,
-      bossId: boss.id,
-      evolutionLevel: boss.evolutionLevel,
-      calloutStart: `${boss.name}: "${boss.introQuote}"`,
-      calloutOvertake: `${boss.name} surges into the Boss Lead!`,
-      calloutFinishWin: `${boss.name} defends the summit crown!`,
-    };
+    const bossProfile: AiRacerProfile = scaleProfileForTier(
+      {
+        id: boss.id,
+        name: `${boss.name}`,
+        rideId: boss.rideId,
+        behaviorClass: boss.behaviorClass,
+        jacketColor: boss.jacketColor,
+        beanieColor: boss.beanieColor,
+        skillFactor: boss.skillFactor,
+        shortcutPreference: AI_BEHAVIOR_CLASSES[boss.behaviorClass].shortcutBias,
+        startOffsetX: 0,
+        isBoss: true,
+        bossId: boss.id,
+        evolutionLevel: boss.evolutionLevel,
+        calloutStart: `${boss.name}: "${boss.introQuote}"`,
+        calloutOvertake: `${boss.name} surges into the Boss Lead!`,
+        calloutFinishWin: `${boss.name} defends the summit crown!`,
+      },
+      0,
+      cleanTier,
+    );
     const escorts: AiRacerProfile[] = [
-      {
-        ...AI_PROFILES[0],
-        startOffsetX: -4.2,
-      },
-      {
-        ...AI_PROFILES[3],
-        startOffsetX: 4.2,
-      },
+      scaleProfileForTier({ ...AI_PROFILES[0], startOffsetX: -4.2 }, 0, cleanTier),
+      scaleProfileForTier({ ...AI_PROFILES[3], startOffsetX: 4.2 }, 1, cleanTier),
     ];
     return spawnAiFromProfiles([bossProfile, ...escorts]);
   }
@@ -359,7 +392,9 @@ export function createRaceRoster(
       : [];
 
   if (remoteMembers.length === 0) {
-    return spawnAiFromProfiles(AI_PROFILES);
+    return spawnAiFromProfiles(
+      AI_PROFILES.map((p, idx) => scaleProfileForTier(p, idx, cleanTier)),
+    );
   }
 
   const packCapacity = Math.max(5, Math.min(10, roomSnapshot?.settings.maxPlayers ?? 8));
@@ -385,20 +420,28 @@ export function createRaceRoster(
     } as AiRacerProfile & { isLanPeer?: boolean; netClientId?: string };
   });
 
-  const aiSlice = AI_PROFILES.slice(0, aiCountNeeded);
+  const aiSlice = AI_PROFILES.slice(0, aiCountNeeded).map((p, idx) =>
+    scaleProfileForTier(p, idx, cleanTier),
+  );
   return spawnAiFromProfiles([...peerProfiles, ...aiSlice]);
 }
 
-export function createBossEncounterRuntime(bossId: BossId): BossEncounterRuntime {
+export function createBossEncounterRuntime(
+  bossId: BossId,
+  difficultyTier: DifficultyTierId = 'standard',
+): BossEncounterRuntime {
+  const tierDef = getDifficultyTierDef(difficultyTier);
+  const maxHp = Math.round(100 * tierDef.bossHpMult);
   return {
     bossId,
+    difficultyTier: tierDef.id,
     phase: 1,
-    hp: 100,
-    maxHp: 100,
+    hp: maxHp,
+    maxHp,
     armorBroken: false,
     countersLanded: 0,
     introTimer: 2.4,
-    attackCooldown: 3.8,
+    attackCooldown: 3.8 * tierDef.bossCooldownMult,
     vulnerableTimer: 0,
     telegraphAlert: '',
     weaknessCounterAlert: '',
@@ -466,6 +509,7 @@ export function stepBossEncounter(
   if (!boss || player.finished || boss.physics.finished) return out;
 
   const bossMeta = getMountainBoss(runtime.bossId);
+  const tierDef = getDifficultyTierDef(runtime.difficultyTier);
 
   if (runtime.introTimer > 0) {
     runtime.introTimer = Math.max(0, runtime.introTimer - dt);
@@ -508,16 +552,16 @@ export function stepBossEncounter(
     applyBossHpDamage(runtime, bossMeta, 26, out);
   }
 
-  // Spawn telegraphed boss attack ahead of player
+  // Spawn telegraphed boss attack ahead of player (frequency, telegraph & count scale by Difficulty Tier)
   runtime.attackCooldown -= dt;
   if (runtime.attackCooldown <= 0 && player.z > COURSE_FINISH_Z + 90) {
-    runtime.attackCooldown = runtime.phase === 2 ? 4.4 : 6.2;
-    const count = runtime.phase === 2 ? 2 : 1;
+    runtime.attackCooldown = (runtime.phase === 2 ? 4.4 : 6.2) * tierDef.bossCooldownMult;
+    const count = (runtime.phase === 2 ? 2 : 1) + tierDef.bossExtraHazards;
     const kind = bossHazardKindForBoss(runtime.bossId);
     for (let k = 0; k < count; k++) {
-      const aheadDist = 28 + k * 18;
+      const aheadDist = 28 + k * 14;
       const targetZ = Math.max(COURSE_FINISH_Z + 30, player.z - aheadDist);
-      const laneJitter = k === 0 ? 0 : (Math.random() > 0.5 ? 6.5 : -6.5);
+      const laneJitter = k === 0 ? 0 : (k % 2 === 1 ? 6.2 : -6.2);
       const targetX = player.x * 0.55 + trailCenterX(targetZ) * 0.45 + laneJitter;
       runtime.hazards.push({
         id: `bh_${Math.round(player.elapsedTime * 100)}_${k}`,
@@ -525,8 +569,8 @@ export function stepBossEncounter(
         x: targetX,
         z: targetZ,
         radius: kind === 'boulder_quake' ? 5.2 : 4.2,
-        telegraphTimer: 1.45,
-        maxTelegraph: 1.45,
+        telegraphTimer: tierDef.bossTelegraphSec,
+        maxTelegraph: tierDef.bossTelegraphSec,
         activeTimer: 1.6,
         triggered: false,
       });
@@ -566,11 +610,12 @@ export function stepBossEncounter(
         runtime.counterAlertTimer = 2.8;
         applyBossHpDamage(runtime, bossMeta, 34, out);
       } else {
-        // Boss hazard hits player: speed jolt & lateral knock
+        // Boss hazard hits player: speed jolt & lateral knock (stronger impact on Hard/Very Hard)
         h.triggered = true;
         out.hazardHitPlayer = true;
+        const hitSlow = Math.max(0.54, 0.68 - (tierDef.order - 1) * 0.03);
         player.vx *= 0.65;
-        player.vz *= 0.68;
+        player.vz *= hitSlow;
         player.vy = Math.max(player.vy, 4.2);
         player.grounded = false;
         player.boostTimer = 0;
@@ -650,7 +695,9 @@ export function stepAiRacers(
   dt: number,
   playerPhysics?: PhysicsState,
   bossRuntime?: BossEncounterRuntime,
+  difficultyTier: DifficultyTierId = 'standard',
 ): void {
+  const tierDef = getDifficultyTierDef(difficultyTier ?? bossRuntime?.difficultyTier);
   for (let i = 0; i < racers.length; i++) {
     const ai = racers[i];
     const p = ai.physics;
@@ -672,10 +719,11 @@ export function stepAiRacers(
 
     ai.decisionTimer -= dt;
     if (ai.decisionTimer <= 0) {
-      ai.decisionTimer =
+      const baseDecision =
         ai.profile.behaviorClass === 'chaotic'
           ? 0.65 + ((i * 0.21) % 0.4)
           : 1.3 + ((i * 0.37) % 1.0);
+      ai.decisionTimer = baseDecision / tierDef.aiReactionMult;
       const baseWave = Math.sin(p.elapsedTime * (0.85 + classMeta.chaosAmp * 1.4) + i * 2.1);
       ai.targetLaneOffset = baseWave * (3.8 + classMeta.chaosAmp * 4.2);
     }
@@ -683,9 +731,10 @@ export function stepAiRacers(
     const lookZ = p.z - 16;
     let targetX = trailCenterX(lookZ) + ai.targetLaneOffset;
 
+    const effectiveAggression = classMeta.aggression + tierDef.aiAggressionBonus;
     if (
       playerPhysics &&
-      classMeta.aggression >= 0.7 &&
+      effectiveAggression >= 0.7 &&
       playerPhysics.z > p.z &&
       playerPhysics.z - p.z < 18
     ) {
@@ -763,13 +812,16 @@ export function stepAiRacers(
     const onRamp = p.onRampId !== null;
     const jumpPressed =
       onRamp &&
-      (ai.profile.behaviorClass === 'trickster' || Math.abs(p.z % 7) < 0.45);
+      (ai.profile.behaviorClass === 'trickster' ||
+        tierDef.order >= 3 ||
+        Math.abs(p.z % 7) < 0.45);
 
     const energyRatio = p.boostEnergy / Math.max(1, p.maxBoostEnergy);
+    const nitroGate = Math.max(0.16, classMeta.nitroThreshold - (tierDef.order - 1) * 0.06);
     const boostPressed =
       p.grounded &&
       Math.abs(yawError) < 0.25 &&
-      (energyRatio >= classMeta.nitroThreshold ||
+      (energyRatio >= nitroGate ||
         (playerPhysics !== undefined &&
           playerPhysics.z < p.z - 6 &&
           energyRatio > 0.22));
@@ -783,12 +835,12 @@ export function stepAiRacers(
       recoverPressed: p.ragdollTimer > 0 && p.ragdollTimer < 0.5,
     };
 
-    // Subtle fair adaptive pacing (+-5% max; slowed significantly when staggered or armor shattered!)
-    let adaptiveMult = 1.0;
+    // Progressive mid-run zone escalation + subtle fair adaptive pacing
+    let adaptiveMult = getZonePaceMultiplier(p.distanceDownhill / COURSE_LENGTH, tierDef.id);
     if (playerPhysics) {
       const gap = playerPhysics.distanceDownhill - p.distanceDownhill; // + means player ahead
-      if (gap > 45) adaptiveMult = 1.05;
-      else if (gap < -55) adaptiveMult = 0.94;
+      if (gap > 45) adaptiveMult *= 1.05 + (tierDef.order - 1) * 0.015;
+      else if (gap < -55) adaptiveMult *= 0.94;
     }
     if (ai.profile.isBoss && bossRuntime) {
       if (bossRuntime.armorBroken) {

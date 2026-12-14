@@ -1,4 +1,4 @@
-export const TEST_FREE_ALL_MODE = true;
+export const TEST_FREE_ALL_MODE = false;
 export const INFINITE_CURRENCY_AMOUNT = 999999;
 
 export type GameState = 'title' | 'playing' | 'paused' | 'gameover';
@@ -59,6 +59,13 @@ export type BossId =
   | 'boss_king';
 
 export type RaceMode = 'pack' | 'boss' | 'snowdown';
+
+export type DifficultyTierId =
+  | 'standard'
+  | 'mid_range'
+  | 'pro'
+  | 'hard'
+  | 'very_hard';
 
 export interface BoosterDef {
   id: string;
@@ -374,6 +381,7 @@ export interface BossHazardZone {
 
 export interface BossEncounterRuntime {
   bossId: BossId;
+  difficultyTier?: DifficultyTierId;
   phase: 1 | 2;
   hp: number;
   maxHp: number;
@@ -454,6 +462,7 @@ export interface HudSnapshot {
   bossWeaknessTip: string;
   bossStunned: boolean;
   rivalCallout: string;
+  difficultyTier?: DifficultyTierId;
   finished: boolean;
   topSpeedKmh: number;
   bestTime: number | null;
@@ -462,6 +471,8 @@ export interface HudSnapshot {
 export interface RunSummary {
   rideId: RideId;
   raceMode?: RaceMode;
+  difficultyTier?: DifficultyTierId;
+  unlockedNextTier?: DifficultyTierId | null;
   bossId?: BossId | null;
   bossName?: string | null;
   bossDefeated?: boolean;
@@ -630,6 +641,7 @@ export interface SnowdownDamagePopup {
 
 export interface SnowdownState {
   settings: SnowdownLobbySettings;
+  difficultyTier?: DifficultyTierId;
   combatants: SnowdownCombatant[];
   projectiles: SnowdownProjectile[];
   pickups: SnowdownPickup[];
@@ -711,6 +723,7 @@ export interface SnowdownHudSnapshot {
     screenX: number;
     screenY: number;
   }[];
+  difficultyTier?: DifficultyTierId;
   livePlayerCount: number;
 }
 
@@ -735,6 +748,8 @@ export interface SnowdownMatchResult {
   survivalTime: number;
   stormPhaseReached: number;
   ruleset: SnowdownRuleset;
+  difficultyTier?: DifficultyTierId;
+  unlockedNextTier?: DifficultyTierId | null;
   standings: SnowdownStandingRow[];
   rewardCoins: number;
   careerXpReward?: number;

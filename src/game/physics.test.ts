@@ -323,7 +323,8 @@ test('entering a shortcut branch marks tookShortcut and awards +100 once', () =>
 test('progression challenges evaluate accurately and avoid duplicate rewards', () => {
   const defaults = getDefaultSaveData();
   assert.ok(defaults.unlockedRides.includes('wooden_sled'));
-  assert.ok(defaults.unlockedRides.includes('snow_tube'));
+  assert.equal(defaults.unlockedRides.includes('snow_tube'), false);
+  assert.equal(defaults.totalCoins, 0);
 
   const earned = evaluateRunChallenges(
     {
@@ -636,54 +637,58 @@ test('Milestone 2 & 3: 6 Elite AI classes and 5 Mountain Bosses spawn cleanly wi
   assert.ok(standings.some((s) => s.isBoss && s.behaviorClass === 'tactical'));
 });
 
-test('Unlimited Currency & Free Unlocks Update: infinite currencies, zero-cost upgrades, MAX UPGRADE, and non-destructive save', () => {
+test('Fresh-Start Progression: zero starting currency, starter-only unlocks, and real currency deduction', () => {
   const def = getDefaultSaveData();
-  assert.equal(TEST_FREE_ALL_MODE, true);
-  assert.equal(TEST_INFINITE_TOKENS, true);
+  assert.equal(TEST_FREE_ALL_MODE, false);
+  assert.equal(TEST_INFINITE_TOKENS, false);
 
-  // 1. All 3 currencies are unlimited and format as ∞ without overflow or negatives
-  assert.equal(def.totalCoins, INFINITE_CURRENCY_AMOUNT);
-  assert.equal(def.energyCores, INFINITE_CURRENCY_AMOUNT);
-  assert.equal(def.legendTokens, INFINITE_TOKENS_AMOUNT);
-  assert.equal(formatCurrencyCount(def.totalCoins), '∞');
-  assert.equal(formatCurrencyCount(def.energyCores), '∞');
-  assert.equal(formatTokenCount(def.legendTokens), '∞');
+  // 1. Currencies start at zero and clamp safely
+  assert.equal(def.totalCoins, 0);
+  assert.equal(def.energyCores, 0);
+  assert.equal(def.legendTokens, 0);
+  assert.equal(formatCurrencyCount(def.totalCoins), '0');
+  assert.equal(formatCurrencyCount(def.energyCores), '0');
+  assert.equal(formatTokenCount(def.legendTokens), '0');
   assert.equal(clampSafeCurrency(-250), 0);
   assert.equal(clampSafeCurrency(Number.MAX_SAFE_INTEGER), INFINITE_CURRENCY_AMOUNT);
 
-  // 2. All 12 rides and all 4 outfits unlocked immediately
-  assert.equal(def.unlockedRides.length, ALL_RIDE_IDS.length);
-  assert.equal(def.unlockedOutfits.length, ALL_OUTFIT_IDS.length);
-  for (const ride of Object.values(RIDES)) {
-    assert.equal(
-      canUnlockRide({ totalCoins: 0, energyCores: 0, legendTokens: 0 }, ride),
-      true,
-    );
-  }
+  // 2. Only Classic Wooden Sled & Alpine Crimson start unlocked; Bouncer Snow Tube requires 60 coins
+  assert.deepEqual(def.unlockedRides, ['wooden_sled']);
+  assert.deepEqual(def.unlockedOutfits, ['crimson']);
+  assert.equal(RIDES.wooden_sled.unlockCost, 0);
+  assert.ok(RIDES.snow_tube.unlockCost > 0);
+  assert.equal(canUnlockRide({ totalCoins: 0, energyCores: 0, legendTokens: 0 }, RIDES.wooden_sled), true);
+  assert.equal(canUnlockRide({ totalCoins: 0, energyCores: 0, legendTokens: 0 }, RIDES.snow_tube), false);
+  assert.equal(canUnlockRide({ totalCoins: RIDES.snow_tube.unlockCost, energyCores: 0, legendTokens: 0 }, RIDES.snow_tube), true);
 
-  // 3. Evolution, stats, and components upgrade cleanly with zero currency deduction
+  // 3. Evolution, stats, and components require & deduct real currencies
   const zeroWallet = { totalCoins: 0, energyCores: 0, legendTokens: 0 };
   let upg = createDefaultVehicleUpgradeState();
-  const evoCheck = canEvolveVehicle(zeroWallet, upg);
+  assert.equal(canEvolveVehicle(zeroWallet, upg).ok, false);
+  assert.equal(upgradeStatPurchase(zeroWallet, upg, 'maxSpeed').upgraded, false);
+  assert.equal(upgradeComponentPurchase(zeroWallet, upg, 'engine').upgraded, false);
+
+  const fundedWallet = { totalCoins: 500, energyCores: 3, legendTokens: 1 };
+  const evoCheck = canEvolveVehicle(fundedWallet, upg);
   assert.equal(evoCheck.ok, true);
   assert.equal(evoCheck.nextLevel, 2);
 
-  const evoRes = evolveVehiclePurchase(zeroWallet, upg);
+  const evoRes = evolveVehiclePurchase(fundedWallet, upg);
   assert.equal(evoRes.evolved, true);
   assert.equal(evoRes.upgrade.evolutionLevel, 2);
-  assert.equal(evoRes.wallet.totalCoins, 0);
+  assert.ok(evoRes.wallet.totalCoins < fundedWallet.totalCoins);
 
-  const statRes = upgradeStatPurchase(zeroWallet, evoRes.upgrade, 'maxSpeed');
+  const statRes = upgradeStatPurchase(evoRes.wallet, evoRes.upgrade, 'maxSpeed');
   assert.equal(statRes.upgraded, true);
   assert.equal(statRes.upgrade.statLevels.maxSpeed, 1);
-  assert.equal(statRes.wallet.totalCoins, 0);
+  assert.ok(statRes.wallet.totalCoins < evoRes.wallet.totalCoins);
 
-  const compRes = upgradeComponentPurchase(zeroWallet, statRes.upgrade, 'engine');
+  const compRes = upgradeComponentPurchase(statRes.wallet, statRes.upgrade, 'engine');
   assert.equal(compRes.upgraded, true);
   assert.equal(compRes.upgrade.componentLevels.engine, 2);
-  assert.equal(compRes.wallet.totalCoins, 0);
+  assert.ok(compRes.wallet.totalCoins < statRes.wallet.totalCoins);
 
-  // 4. MAX UPGRADE maxes Lv 6, all 10 stats (5), and all 8 components (4)
+  // 4. Explicit freeMode=true helper flag still supports maxing and infinite clamping cleanly
   assert.equal(isVehicleMaxUpgraded(compRes.upgrade), false);
   const maxed = maxUpgradeVehicle(compRes.upgrade);
   assert.equal(isVehicleMaxUpgraded(maxed), true);
@@ -695,7 +700,7 @@ test('Unlimited Currency & Free Unlocks Update: infinite currencies, zero-cost u
     assert.equal(maxed.componentLevels[slot.slot], 4);
   }
 
-  // 5. Existing save progress (bestTime, bossTrophies, completedChallenges, snowdown) is preserved
+  // 5. Existing earned save progress is preserved cleanly without inflating to infinite currencies
   const existingSave = {
     ...def,
     bestTime: 58.4,
@@ -709,14 +714,14 @@ test('Unlimited Currency & Free Unlocks Update: infinite currencies, zero-cost u
       anti_grav_pod: maxed,
     },
   };
-  const migrated = applyFreeAccessToSave(existingSave);
-  assert.equal(migrated.bestTime, 58.4);
-  assert.deepEqual(migrated.bossTrophies, ['boss_baron', 'boss_queen']);
-  assert.deepEqual(migrated.completedChallenges, ['challenge_podium']);
-  assert.equal(migrated.vehicleUpgrades.anti_grav_pod.evolutionLevel, 6);
-  assert.equal(migrated.totalCoins, INFINITE_CURRENCY_AMOUNT);
-  assert.equal(migrated.energyCores, INFINITE_CURRENCY_AMOUNT);
-  assert.equal(migrated.legendTokens, INFINITE_CURRENCY_AMOUNT);
+  const preserved = applyFreeAccessToSave(existingSave);
+  assert.equal(preserved.bestTime, 58.4);
+  assert.deepEqual(preserved.bossTrophies, ['boss_baron', 'boss_queen']);
+  assert.deepEqual(preserved.completedChallenges, ['challenge_podium']);
+  assert.equal(preserved.vehicleUpgrades.anti_grav_pod.evolutionLevel, 6);
+  assert.equal(preserved.totalCoins, 120);
+  assert.equal(preserved.energyCores, 1);
+  assert.equal(preserved.legendTokens, 0);
 });
 
 

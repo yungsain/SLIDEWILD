@@ -1,6 +1,13 @@
-import type { BossId, RunSummary, SnowdownMatchResult } from './types';
+import type { BossId, DifficultyTierId, RunSummary, SnowdownMatchResult } from './types';
+import {
+  DIFFICULTY_TIER_ORDER,
+  getDifficultyTierDef,
+  getHighestUnlockedDifficultyTier,
+  isDifficultyTierUnlocked,
+  sanitizeDifficultyTierId,
+} from './difficulty';
 
-export type RegionId = 'frozen_valley' | 'icebreaker_canyon' | 'blizzard_peaks' | 'wild_summit';
+export type RegionId = 'frozen_valley' | 'icebreaker_canyon' | 'blizzard_peaks' | 'glacier_chute' | 'wild_summit';
 export type CampaignEventKind = 'race' | 'trick' | 'time_trial' | 'champion' | 'snowdown';
 export type ChallengeMetric = 'races' | 'wins' | 'clean' | 'stunt' | 'shortcut' | 'boss' | 'snowdown_win';
 
@@ -9,6 +16,7 @@ export interface CampaignEvent {
   regionId: RegionId;
   title: string;
   kind: CampaignEventKind;
+  difficultyTier: DifficultyTierId;
   description: string;
   bossId?: BossId;
   target?: number;
@@ -20,6 +28,7 @@ export interface CampaignRegion {
   id: RegionId;
   title: string;
   subtitle: string;
+  difficultyTier: DifficultyTierId;
   description: string;
   events: readonly CampaignEvent[];
 }
@@ -51,6 +60,9 @@ export interface CareerProgress {
   version: 1;
   xp: number;
   reputation: number;
+  selectedDifficulty: DifficultyTierId;
+  autoAscendDifficulty: boolean;
+  tierWins: Record<DifficultyTierId, number>;
   completedEventIds: string[];
   eventStars: Record<string, number>;
   achievementIds: string[];
@@ -67,6 +79,7 @@ export interface CareerRewardResult {
   coinsEarned: number;
   newStars: number;
   newlyUnlockedAchievements: string[];
+  unlockedNextTier: DifficultyTierId | null;
 }
 
 const makeEvent = (
@@ -74,63 +87,82 @@ const makeEvent = (
   id: string,
   title: string,
   kind: CampaignEventKind,
+  difficultyTier: DifficultyTierId,
   description: string,
   rewardXp: number,
   rewardCoins: number,
   options: { bossId?: BossId; target?: number } = {},
-): CampaignEvent => ({ id, regionId, title, kind, description, rewardXp, rewardCoins, ...options });
+): CampaignEvent => ({ id, regionId, title, kind, difficultyTier, description, rewardXp, rewardCoins, ...options });
 
 export const CAMPAIGN_REGIONS: readonly CampaignRegion[] = [
   {
     id: 'frozen_valley',
     title: 'Frozen Valley',
-    subtitle: 'Learn the mountain',
-    description: 'Build your reputation on the established Frostbite course and earn a place on the championship trail.',
+    subtitle: 'Tier 1 · Standard',
+    difficultyTier: 'standard',
+    description: 'Approachable opening runs on the Frostbite course before stepping into Mid-Range pace.',
     events: [
-      makeEvent('frozen_valley', 'fv_opening_run', 'Opening Run', 'race', 'Finish in the top three.', 80, 35),
-      makeEvent('frozen_valley', 'fv_trick_school', 'Trick School', 'trick', 'Score at least 600 stunt points.', 90, 40, { target: 600 }),
-      makeEvent('frozen_valley', 'fv_clockwork', 'Clockwork Descent', 'time_trial', 'Beat the 150 second target.', 100, 45, { target: 150 }),
-      makeEvent('frozen_valley', 'fv_snowdown', 'Valley Snowdown', 'snowdown', 'Place in the top three; a win earns all three medals.', 120, 50),
-      makeEvent('frozen_valley', 'fv_champion', 'Baron Frostbite', 'champion', 'Defeat the region champion.', 180, 80, { bossId: 'boss_baron' }),
+      makeEvent('frozen_valley', 'fv_opening_run', 'Opening Run', 'race', 'standard', 'Finish in the top three.', 80, 35),
+      makeEvent('frozen_valley', 'fv_trick_school', 'Trick School', 'trick', 'standard', 'Score at least 600 stunt points.', 90, 40, { target: 600 }),
+      makeEvent('frozen_valley', 'fv_clockwork', 'Clockwork Descent', 'time_trial', 'standard', 'Beat the 150 second target.', 100, 45, { target: 150 }),
+      makeEvent('frozen_valley', 'fv_snowdown', 'Valley Snowdown', 'snowdown', 'mid_range', 'Mid-Range clash: place top three; win for 3 medals.', 120, 50),
+      makeEvent('frozen_valley', 'fv_champion', 'Baron Frostbite', 'champion', 'mid_range', 'Defeat Baron Frostbite at Mid-Range pace.', 180, 80, { bossId: 'boss_baron' }),
     ],
   },
   {
     id: 'icebreaker_canyon',
     title: 'Icebreaker Canyon',
-    subtitle: 'Carve your own line',
-    description: 'Take on tighter objectives and a faster rival using the existing mountain course and boss roster.',
+    subtitle: 'Tier 2 · Mid-Range',
+    difficultyTier: 'mid_range',
+    description: 'Mid-Range speedsters and tighter targets bridge the climb into Pro Carve competition.',
     events: [
-      makeEvent('icebreaker_canyon', 'ic_apex_run', 'Apex Run', 'race', 'Finish in the top three.', 100, 45),
-      makeEvent('icebreaker_canyon', 'ic_big_air', 'Big Air', 'trick', 'Score at least 900 stunt points.', 110, 50, { target: 900 }),
-      makeEvent('icebreaker_canyon', 'ic_against_clock', 'Against the Clock', 'time_trial', 'Beat the 140 second target.', 120, 55, { target: 140 }),
-      makeEvent('icebreaker_canyon', 'ic_snowdown', 'Canyon Snowdown', 'snowdown', 'Place in the top three; a win earns all three medals.', 130, 60),
-      makeEvent('icebreaker_canyon', 'ic_champion', 'Kestrel Velocity', 'champion', 'Defeat the region champion.', 200, 90, { bossId: 'boss_queen' }),
+      makeEvent('icebreaker_canyon', 'ic_apex_run', 'Apex Run', 'race', 'mid_range', 'Finish in the top three against Lv 3-4 rivals.', 100, 45),
+      makeEvent('icebreaker_canyon', 'ic_big_air', 'Big Air', 'trick', 'mid_range', 'Score at least 900 stunt points.', 110, 50, { target: 900 }),
+      makeEvent('icebreaker_canyon', 'ic_against_clock', 'Against the Clock', 'time_trial', 'mid_range', 'Beat the 140 second target.', 120, 55, { target: 140 }),
+      makeEvent('icebreaker_canyon', 'ic_snowdown', 'Canyon Snowdown', 'snowdown', 'pro', 'Pro Carve arena: place top three or win for 3 medals.', 140, 65),
+      makeEvent('icebreaker_canyon', 'ic_champion', 'Kestrel Velocity', 'champion', 'pro', 'Defeat Kestrel Velocity on Pro Carve pace.', 210, 95, { bossId: 'boss_queen' }),
     ],
   },
   {
     id: 'blizzard_peaks',
     title: 'Blizzard Peaks',
-    subtitle: 'Hold your line',
-    description: 'Push your stunt score and beat a durable rival. The campaign reuses current environments until new region art is built.',
+    subtitle: 'Tier 3 · Pro Carve',
+    difficultyTier: 'pro',
+    description: 'High-pace Pro Carve rivals, faster storm closures, and punishing stunt thresholds.',
     events: [
-      makeEvent('blizzard_peaks', 'bp_peak_run', 'Peak Run', 'race', 'Finish in the top three.', 120, 55),
-      makeEvent('blizzard_peaks', 'bp_air_time', 'Air Time', 'trick', 'Score at least 1,200 stunt points.', 130, 60, { target: 1200 }),
-      makeEvent('blizzard_peaks', 'bp_whiteout', 'Whiteout Sprint', 'time_trial', 'Beat the 130 second target.', 140, 65, { target: 130 }),
-      makeEvent('blizzard_peaks', 'bp_snowdown', 'Peak Snowdown', 'snowdown', 'Win a Snowdown match.', 150, 70),
-      makeEvent('blizzard_peaks', 'bp_champion', 'The Yeti', 'champion', 'Defeat the region champion.', 220, 100, { bossId: 'boss_yeti' }),
+      makeEvent('blizzard_peaks', 'bp_peak_run', 'Peak Run', 'race', 'pro', 'Finish in the top three against Lv 4-5 rivals.', 125, 60),
+      makeEvent('blizzard_peaks', 'bp_air_time', 'Air Time', 'trick', 'pro', 'Score at least 1,200 stunt points.', 135, 65, { target: 1200 }),
+      makeEvent('blizzard_peaks', 'bp_whiteout', 'Whiteout Sprint', 'time_trial', 'pro', 'Beat the 130 second target.', 145, 70, { target: 130 }),
+      makeEvent('blizzard_peaks', 'bp_snowdown', 'Peak Snowdown', 'snowdown', 'hard', 'Hard Ridge arena: win a Snowdown match.', 165, 80),
+      makeEvent('blizzard_peaks', 'bp_champion', 'The Yeti', 'champion', 'hard', 'Defeat Yeti Shredder on Hard Ridge.', 240, 110, { bossId: 'boss_yeti' }),
+    ],
+  },
+  {
+    id: 'glacier_chute',
+    title: 'Glacier Chute',
+    subtitle: 'Tier 4 · Hard Ridge',
+    difficultyTier: 'hard',
+    description: 'Hard Ridge shortcut specialists, Lv 5-6 builds, and relentless dual-lane boss traps.',
+    events: [
+      makeEvent('glacier_chute', 'gc_ridge_dash', 'Chute Ambush', 'race', 'hard', 'Win or place top two on Hard Ridge.', 150, 75),
+      makeEvent('glacier_chute', 'gc_razor_air', 'Razor Air Line', 'trick', 'hard', 'Score at least 1,400 stunt points.', 160, 80, { target: 1400 }),
+      makeEvent('glacier_chute', 'gc_frost_split', 'Glacier Split', 'time_trial', 'hard', 'Beat the 124 second target.', 170, 85, { target: 124 }),
+      makeEvent('glacier_chute', 'gc_snowdown', 'Chute Snowdown', 'snowdown', 'very_hard', 'Very Hard arena: survive and win Snowdown.', 195, 95),
+      makeEvent('glacier_chute', 'gc_champion', 'Valkyrie Blade', 'champion', 'very_hard', 'Defeat Valkyrie Blade on Very Hard pace.', 270, 125, { bossId: 'boss_phantom' }),
     ],
   },
   {
     id: 'wild_summit',
     title: 'Wild Summit',
-    subtitle: 'Earn the summit',
-    description: 'Complete the final set of events and face the last champion with your existing ride and build.',
+    subtitle: 'Tier 5 · Very Hard',
+    difficultyTier: 'very_hard',
+    description: 'Very Hard Apex endgame against maxed Lv 6 rivals, rapid blizzard collapses, and Commander Zero.',
     events: [
-      makeEvent('wild_summit', 'ws_final_run', 'Final Run', 'race', 'Win the race.', 140, 65),
-      makeEvent('wild_summit', 'ws_master_trick', 'Master Trick Line', 'trick', 'Score at least 1,500 stunt points.', 150, 70, { target: 1500 }),
-      makeEvent('wild_summit', 'ws_final_clock', 'Summit Time Trial', 'time_trial', 'Beat the 120 second target.', 160, 75, { target: 120 }),
-      makeEvent('wild_summit', 'ws_snowdown', 'Summit Snowdown', 'snowdown', 'Win a Snowdown match.', 170, 80),
-      makeEvent('wild_summit', 'ws_champion', 'King of the Mountain', 'champion', 'Defeat the final champion.', 280, 140, { bossId: 'boss_king' }),
+      makeEvent('wild_summit', 'ws_final_run', 'Final Run', 'race', 'very_hard', 'Win 1st place on Very Hard Apex.', 180, 90),
+      makeEvent('wild_summit', 'ws_master_trick', 'Master Trick Line', 'trick', 'very_hard', 'Score at least 1,650 stunt points.', 190, 95, { target: 1650 }),
+      makeEvent('wild_summit', 'ws_final_clock', 'Summit Time Trial', 'time_trial', 'very_hard', 'Beat the 118 second target.', 200, 100, { target: 118 }),
+      makeEvent('wild_summit', 'ws_snowdown', 'Summit Snowdown', 'snowdown', 'very_hard', 'Win a Very Hard Snowdown gauntlet.', 220, 110),
+      makeEvent('wild_summit', 'ws_champion', 'King of the Mountain', 'champion', 'very_hard', 'Defeat Commander Zero at Very Hard Apex.', 340, 160, { bossId: 'boss_king' }),
     ],
   },
 ] as const;
@@ -139,7 +171,7 @@ export const CAMPAIGN_EVENTS: readonly CampaignEvent[] = CAMPAIGN_REGIONS.flatMa
 const EVENT_IDS = new Set(CAMPAIGN_EVENTS.map((event) => event.id));
 const ACHIEVEMENT_IDS = new Set([
   'first_descent', 'race_veteran', 'first_victory', 'clean_line', 'trick_starter',
-  'shortcut_scout', 'boss_breaker', 'snowdown_survivor', 'four_champions',
+  'shortcut_scout', 'boss_breaker', 'snowdown_survivor', 'four_champions', 'five_champions',
 ]);
 
 const DAILY_TEMPLATES: readonly Omit<ChallengeProgress, 'id' | 'progress' | 'claimed'>[] = [
@@ -197,6 +229,16 @@ function sanitizeChallenge(raw: unknown, valid: ChallengeProgress): ChallengePro
   };
 }
 
+function emptyTierWins(): Record<DifficultyTierId, number> {
+  return {
+    standard: 0,
+    mid_range: 0,
+    pro: 0,
+    hard: 0,
+    very_hard: 0,
+  };
+}
+
 export function createCareerProgress(now = new Date()): CareerProgress {
   const day = dailyKey(now);
   const week = weeklyKey(now);
@@ -204,6 +246,9 @@ export function createCareerProgress(now = new Date()): CareerProgress {
     version: 1,
     xp: 0,
     reputation: 0,
+    selectedDifficulty: 'standard',
+    autoAscendDifficulty: true,
+    tierWins: emptyTierWins(),
     completedEventIds: [],
     eventStars: {},
     achievementIds: [],
@@ -232,11 +277,30 @@ export function sanitizeCareerProgress(raw?: Partial<CareerProgress> | null, now
     ? raw.achievementIds.filter((id): id is string => typeof id === 'string' && ACHIEVEMENT_IDS.has(id))
     : [];
   const stats = (raw.stats && typeof raw.stats === 'object' ? raw.stats : {}) as Partial<CareerStats>;
+  const rawTierWins = (raw.tierWins && typeof raw.tierWins === 'object' ? raw.tierWins : {}) as Partial<Record<DifficultyTierId, number>>;
+  const tierWins = emptyTierWins();
+  for (const tid of DIFFICULTY_TIER_ORDER) {
+    tierWins[tid] = safeCount(rawTierWins[tid]);
+  }
+  const xp = safeCount(raw.xp);
+  const completedEventIds = [...new Set(Object.keys(stars).filter((id) => stars[id] > 0))];
+  const unlockInput = {
+    tierWins,
+    completedEventsCount: completedEventIds.length,
+    playerLevel: getPlayerLevel(xp),
+  };
+  const requestedTier = sanitizeDifficultyTierId(raw.selectedDifficulty);
+  const selectedDifficulty = isDifficultyTierUnlocked(requestedTier, unlockInput)
+    ? requestedTier
+    : getHighestUnlockedDifficultyTier(unlockInput);
   return {
     version: 1,
-    xp: safeCount(raw.xp),
+    xp,
     reputation: safeCount(raw.reputation),
-    completedEventIds: [...new Set(Object.keys(stars).filter((id) => stars[id] > 0))],
+    selectedDifficulty,
+    autoAscendDifficulty: typeof raw.autoAscendDifficulty === 'boolean' ? raw.autoAscendDifficulty : true,
+    tierWins,
+    completedEventIds,
     eventStars: stars,
     achievementIds: [...new Set(validAchievementIds)],
     stats: {
@@ -326,6 +390,7 @@ function updateChallenges(career: CareerProgress, deltas: Record<ChallengeMetric
 }
 
 function unlockAchievements(career: CareerProgress): { career: CareerProgress; ids: string[]; xp: number; coins: number } {
+  const champCount = career.completedEventIds.filter((id) => id.endsWith('_champion')).length;
   const conditions: Array<[string, boolean]> = [
     ['first_descent', career.stats.races >= 1],
     ['race_veteran', career.stats.races >= 10],
@@ -335,10 +400,37 @@ function unlockAchievements(career: CareerProgress): { career: CareerProgress; i
     ['shortcut_scout', career.stats.shortcuts >= 1],
     ['boss_breaker', career.stats.bossWins >= 1],
     ['snowdown_survivor', career.stats.snowdownWins >= 1],
-    ['four_champions', career.completedEventIds.filter((id) => id.endsWith('_champion')).length >= 4],
+    ['four_champions', champCount >= 4],
+    ['five_champions', champCount >= 5],
   ];
   const ids = conditions.filter(([id, done]) => done && !career.achievementIds.includes(id)).map(([id]) => id);
   return { career: { ...career, achievementIds: [...career.achievementIds, ...ids] }, ids, xp: ids.length * 75, coins: ids.length * 50 };
+}
+
+function resolveTierUnlockProgress(
+  before: CareerProgress,
+  after: CareerProgress,
+): { career: CareerProgress; unlockedNextTier: DifficultyTierId | null } {
+  const beforeInput = {
+    tierWins: before.tierWins,
+    completedEventsCount: before.completedEventIds.length,
+    playerLevel: getPlayerLevel(before.xp),
+  };
+  const afterInput = {
+    tierWins: after.tierWins,
+    completedEventsCount: after.completedEventIds.length,
+    playerLevel: getPlayerLevel(after.xp),
+  };
+  const beforeMax = getHighestUnlockedDifficultyTier(beforeInput);
+  const afterMax = getHighestUnlockedDifficultyTier(afterInput);
+  const unlockedNextTier =
+    getDifficultyTierDef(afterMax).order > getDifficultyTierDef(beforeMax).order ? afterMax : null;
+  const nextSelected =
+    unlockedNextTier && after.autoAscendDifficulty ? unlockedNextTier : after.selectedDifficulty;
+  return {
+    career: nextSelected !== after.selectedDifficulty ? { ...after, selectedDifficulty: nextSelected } : after,
+    unlockedNextTier,
+  };
 }
 
 export function applyCareerRun(
@@ -347,10 +439,22 @@ export function applyCareerRun(
   eventId?: string | null,
   now = new Date(),
 ): CareerRewardResult {
-  let career = sanitizeCareerProgress(source, now);
+  const before = sanitizeCareerProgress(source, now);
+  let career = before;
   let xpEarned = 0;
   let coinsEarned = 0;
   let newStars = 0;
+
+  const matchedEvent = eventId ? CAMPAIGN_EVENTS.find((item) => item.id === eventId) : undefined;
+  const activeTier = sanitizeDifficultyTierId(
+    summary.difficultyTier ?? matchedEvent?.difficultyTier ?? career.selectedDifficulty,
+  );
+  const tierDef = getDifficultyTierDef(activeTier);
+  const tierWinEarned = summary.place === 1 || Boolean(summary.bossDefeated);
+  const nextTierWins = {
+    ...career.tierWins,
+    [activeTier]: career.tierWins[activeTier] + (tierWinEarned ? 1 : 0),
+  };
 
   const stats: CareerStats = {
     ...career.stats,
@@ -361,30 +465,33 @@ export function applyCareerRun(
     shortcuts: career.stats.shortcuts + (summary.tookShortcut ? 1 : 0),
     bossWins: career.stats.bossWins + (summary.bossDefeated ? 1 : 0),
   };
+  const baseRep = (summary.place === 1 ? 10 : summary.place <= 3 ? 5 : 2) + (summary.bossDefeated ? 15 : 0);
   career = {
     ...career,
     stats,
-    reputation: career.reputation + (summary.place === 1 ? 10 : summary.place <= 3 ? 5 : 2) + (summary.bossDefeated ? 15 : 0),
+    tierWins: nextTierWins,
+    reputation: career.reputation + Math.round(baseRep * tierDef.rewardMult),
   };
 
-  if (eventId) {
-    const event = CAMPAIGN_EVENTS.find((item) => item.id === eventId);
-    if (event && isCampaignEventUnlocked(career, eventId)) {
-      const stars = bestStarsForEvent(event, summary);
-      const previousStars = career.eventStars[eventId] ?? 0;
-      newStars = Math.max(0, stars - previousStars);
-      if (newStars > 0) {
-        const firstClear = previousStars === 0;
-        career = {
-          ...career,
-          eventStars: { ...career.eventStars, [eventId]: stars },
-          reputation: career.reputation + newStars * 3,
-          completedEventIds: firstClear ? [...career.completedEventIds, eventId] : career.completedEventIds,
-        };
-        xpEarned += event.rewardXp * (firstClear ? 1 : 0) + newStars * 25;
-        coinsEarned += event.rewardCoins * (firstClear ? 1 : 0) + newStars * 10;
-      }
+  if (matchedEvent && isCampaignEventUnlocked(career, matchedEvent.id)) {
+    const stars = bestStarsForEvent(matchedEvent, summary);
+    const previousStars = career.eventStars[matchedEvent.id] ?? 0;
+    newStars = Math.max(0, stars - previousStars);
+    if (newStars > 0) {
+      const firstClear = previousStars === 0;
+      career = {
+        ...career,
+        eventStars: { ...career.eventStars, [matchedEvent.id]: stars },
+        reputation: career.reputation + newStars * 3,
+        completedEventIds: firstClear ? [...career.completedEventIds, matchedEvent.id] : career.completedEventIds,
+      };
+      xpEarned += matchedEvent.rewardXp * (firstClear ? 1 : 0) + newStars * 25;
+      coinsEarned += matchedEvent.rewardCoins * (firstClear ? 1 : 0) + newStars * 10;
     }
+  } else if (!matchedEvent) {
+    // Non-campaign free-race progression XP scaled by chosen Difficulty Tier
+    const rankXp = summary.place === 1 ? 45 : summary.place <= 3 ? 25 : 15;
+    xpEarned += Math.round((rankXp + (summary.bossDefeated ? 50 : 0)) * tierDef.rewardMult);
   }
 
   career = updateChallenges(career, {
@@ -401,7 +508,15 @@ export function applyCareerRun(
   career = { ...achievements.career, xp: achievements.career.xp + achievements.xp };
   xpEarned += achievements.xp;
   coinsEarned += achievements.coins;
-  return { career, xpEarned, coinsEarned, newStars, newlyUnlockedAchievements: achievements.ids };
+  const tierResolved = resolveTierUnlockProgress(before, career);
+  return {
+    career: tierResolved.career,
+    xpEarned,
+    coinsEarned,
+    newStars,
+    newlyUnlockedAchievements: achievements.ids,
+    unlockedNextTier: tierResolved.unlockedNextTier,
+  };
 }
 
 export function applyCareerSnowdown(
@@ -410,38 +525,49 @@ export function applyCareerSnowdown(
   eventId?: string | null,
   now = new Date(),
 ): CareerRewardResult {
-  let career = sanitizeCareerProgress(source, now);
+  const before = sanitizeCareerProgress(source, now);
+  let career = before;
   const previousStats = career.stats;
+  const matchedEvent = eventId ? CAMPAIGN_EVENTS.find((item) => item.id === eventId) : undefined;
+  const activeTier = sanitizeDifficultyTierId(
+    result.difficultyTier ?? matchedEvent?.difficultyTier ?? career.selectedDifficulty,
+  );
+  const tierDef = getDifficultyTierDef(activeTier);
+
   career = {
     ...career,
+    tierWins: {
+      ...career.tierWins,
+      [activeTier]: career.tierWins[activeTier] + (result.victory ? 1 : 0),
+    },
     stats: {
       ...previousStats,
       snowdownMatches: previousStats.snowdownMatches + 1,
       snowdownWins: previousStats.snowdownWins + (result.victory ? 1 : 0),
     },
-    reputation: career.reputation + (result.victory ? 12 : result.place <= 3 ? 5 : 2),
+    reputation: career.reputation + Math.round((result.victory ? 12 : result.place <= 3 ? 5 : 2) * tierDef.rewardMult),
   };
   let xpEarned = 0;
   let coinsEarned = 0;
   let newStars = 0;
-  if (eventId) {
-    const event = CAMPAIGN_EVENTS.find((item) => item.id === eventId);
-    if (event?.kind === 'snowdown' && isCampaignEventUnlocked(career, eventId)) {
-      const stars = bestStarsForEvent(event, result);
-      const previousStars = career.eventStars[eventId] ?? 0;
-      newStars = Math.max(0, stars - previousStars);
-      if (newStars > 0) {
-        const firstClear = previousStars === 0;
-        career = {
-          ...career,
-          eventStars: { ...career.eventStars, [eventId]: stars },
-          reputation: career.reputation + newStars * 3,
-          completedEventIds: firstClear ? [...career.completedEventIds, eventId] : career.completedEventIds,
-        };
-        xpEarned += event.rewardXp * (firstClear ? 1 : 0) + newStars * 25;
-        coinsEarned += event.rewardCoins * (firstClear ? 1 : 0) + newStars * 10;
-      }
+  if (matchedEvent?.kind === 'snowdown' && isCampaignEventUnlocked(career, matchedEvent.id)) {
+    const stars = bestStarsForEvent(matchedEvent, result);
+    const previousStars = career.eventStars[matchedEvent.id] ?? 0;
+    newStars = Math.max(0, stars - previousStars);
+    if (newStars > 0) {
+      const firstClear = previousStars === 0;
+      career = {
+        ...career,
+        eventStars: { ...career.eventStars, [matchedEvent.id]: stars },
+        reputation: career.reputation + newStars * 3,
+        completedEventIds: firstClear ? [...career.completedEventIds, matchedEvent.id] : career.completedEventIds,
+      };
+      xpEarned += matchedEvent.rewardXp * (firstClear ? 1 : 0) + newStars * 25;
+      coinsEarned += matchedEvent.rewardCoins * (firstClear ? 1 : 0) + newStars * 10;
     }
+  } else if (!matchedEvent) {
+    const baseSdXp = result.victory ? 55 : result.place <= 3 ? 30 : 15;
+    xpEarned += Math.round(baseSdXp * tierDef.rewardMult);
   }
   career = updateChallenges(career, {
     races: 0, wins: 0, clean: 0, stunt: 0, shortcut: 0, boss: 0,
@@ -452,7 +578,15 @@ export function applyCareerSnowdown(
   career = { ...achievements.career, xp: achievements.career.xp + achievements.xp };
   xpEarned += achievements.xp;
   coinsEarned += achievements.coins;
-  return { career, xpEarned, coinsEarned, newStars, newlyUnlockedAchievements: achievements.ids };
+  const tierResolved = resolveTierUnlockProgress(before, career);
+  return {
+    career: tierResolved.career,
+    xpEarned,
+    coinsEarned,
+    newStars,
+    newlyUnlockedAchievements: achievements.ids,
+    unlockedNextTier: tierResolved.unlockedNextTier,
+  };
 }
 
 export function claimCareerChallenge(
@@ -489,6 +623,7 @@ export function getAchievementCatalog() {
     { id: 'shortcut_scout', title: 'Shortcut Scout', description: 'Use a mountain shortcut.' },
     { id: 'boss_breaker', title: 'Boss Breaker', description: 'Defeat a mountain boss.' },
     { id: 'snowdown_survivor', title: 'Snowdown Survivor', description: 'Win a Snowdown match.' },
-    { id: 'four_champions', title: 'Wild Summit Champion', description: 'Defeat all four campaign champions.' },
+    { id: 'four_champions', title: 'Wild Summit Champion', description: 'Defeat four campaign champions.' },
+    { id: 'five_champions', title: 'All Five Bosses Conquered', description: 'Defeat all five campaign champions including Valkyrie Blade.' },
   ] as const;
 }

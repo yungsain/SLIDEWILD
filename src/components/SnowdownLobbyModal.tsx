@@ -20,7 +20,14 @@ import {
   X,
 } from 'lucide-react';
 import { RIDES } from '../game/physics';
+import { getPlayerLevel, type CareerProgress } from '../game/campaign';
 import {
+  DIFFICULTY_TIER_ORDER,
+  DIFFICULTY_TIERS,
+  isDifficultyTierUnlocked,
+} from '../game/difficulty';
+import {
+  DifficultyTierId,
   EvolutionLevel,
   RideId,
   RiderOutfitId,
@@ -38,6 +45,8 @@ interface SnowdownLobbyModalProps {
   rideLevel: EvolutionLevel;
   outfitId: RiderOutfitId;
   playerName: string;
+  difficultyTier?: DifficultyTierId;
+  career?: CareerProgress;
   snowdownStats: SnowdownCareerStats;
   networkRoom: NetRoomSnapshot | null;
   networkStatus: {
@@ -48,6 +57,7 @@ interface SnowdownLobbyModalProps {
   };
   onUpdatePlayerName: (name: string) => void;
   onUpdateSettings: (partial: Partial<SnowdownLobbySettings>) => void;
+  onSelectDifficulty?: (tier: DifficultyTierId) => void;
   onOpenGarage: () => void;
   onStartMatch: () => void;
   onClose: () => void;
@@ -101,17 +111,25 @@ export const SnowdownLobbyModal: React.FC<SnowdownLobbyModalProps> = ({
   rideLevel,
   outfitId,
   playerName,
+  difficultyTier = 'standard',
+  career,
   snowdownStats,
   networkRoom,
   networkStatus,
   onUpdatePlayerName,
   onUpdateSettings,
+  onSelectDifficulty,
   onOpenGarage,
   onStartMatch,
   onClose,
 }) => {
   const isPackMode = mode === 'pack';
   const settings = snowdownStats.lobbySettings;
+  const difficultyUnlockInput = {
+    tierWins: career?.tierWins ?? {},
+    completedEventsCount: career?.completedEventIds.length ?? 0,
+    playerLevel: career ? getPlayerLevel(career.xp) : 1,
+  };
   const [lanUrls, setLanUrls] = useState<string[]>([]);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copiedLink, setCopiedLink] = useState(false);
@@ -599,6 +617,50 @@ export const SnowdownLobbyModal: React.FC<SnowdownLobbyModalProps> = ({
                   </button>
                 </div>
               </>
+            )}
+
+            {onSelectDifficulty && (
+              <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                <div className="text-[11px] font-semibold text-slate-400">
+                  AI &amp; Storm Difficulty Tier
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {DIFFICULTY_TIER_ORDER.map((tid) => {
+                    const tier = DIFFICULTY_TIERS[tid];
+                    const unlocked = isDifficultyTierUnlocked(tid, difficultyUnlockInput);
+                    const selected = difficultyTier === tid;
+                    const shortLabel =
+                      tid === 'standard'
+                        ? 'Std'
+                        : tid === 'mid_range'
+                          ? 'Mid'
+                          : tid === 'pro'
+                            ? 'Pro'
+                            : tid === 'hard'
+                              ? 'Hard'
+                              : 'V.Hard';
+                    return (
+                      <button
+                        key={tid}
+                        type="button"
+                        disabled={!unlocked}
+                        title={unlocked ? tier.tagline : `Locked: ${tier.unlockHint}`}
+                        onClick={() => onSelectDifficulty(tid)}
+                        className={`py-1 px-1 rounded-lg text-[10px] font-bold border ${
+                          selected
+                            ? 'text-slate-950 border-white/80 font-extrabold'
+                            : unlocked
+                              ? 'bg-slate-900 text-slate-200 border-slate-800 hover:bg-slate-800'
+                              : 'bg-slate-950 text-slate-600 border-slate-800 cursor-not-allowed'
+                        }`}
+                        style={selected ? { backgroundColor: tier.badgeHex } : undefined}
+                      >
+                        {shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </div>
 

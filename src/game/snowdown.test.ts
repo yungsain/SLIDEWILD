@@ -338,7 +338,7 @@ test('Snowdown shrinking Blizzard Storm deals damage outside ring and never muta
   const state = createSnowdownState('wooden_sled', upg, 'crimson', settings);
 
   assert.equal(state.stormRadius, SNOWDOWN_INITIAL_STORM_RADIUS);
-  for (let i = 0; i < 60 * 56; i++) {
+  for (let i = 0; i < 60 * 68; i++) {
     for (const c of state.combatants) {
       c.hp = c.maxHp;
       c.alive = true;
@@ -516,16 +516,16 @@ test('All 5 Mountain Bosses enter Phase 2 on HP threshold & shatter armor after 
   }
 });
 
-test('Free progression caps currencies safely and mode rosters isolate Snowdown vs Pack', () => {
-  const maxed = applyFreeAccessToSave({
+test('Progression caps currencies safely and mode rosters isolate Snowdown vs Pack', () => {
+  const clamped = applyFreeAccessToSave({
     ...getDefaultSaveData(),
     totalCoins: 1_500_000_000,
     energyCores: -50,
     legendTokens: Number.NaN,
   });
-  assert.equal(maxed.totalCoins, INFINITE_CURRENCY_AMOUNT);
-  assert.equal(maxed.energyCores, INFINITE_CURRENCY_AMOUNT);
-  assert.equal(maxed.legendTokens, INFINITE_CURRENCY_AMOUNT);
+  assert.equal(clamped.totalCoins, INFINITE_CURRENCY_AMOUNT);
+  assert.equal(clamped.energyCores, 0);
+  assert.equal(clamped.legendTokens, 0);
   assert.equal(clampSafeCurrency(-25), 0);
   assert.equal(clampSafeCurrency(999_999_999), INFINITE_CURRENCY_AMOUNT);
 
